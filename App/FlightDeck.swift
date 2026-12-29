@@ -82,6 +82,7 @@ struct Deck:View {
     @State var paused = false
     @State var tab = 0
     @State var metric = 0
+    @State private var showBridge = false
     let names = ["Dashboard","Trajectory","Control"]
 
     var roll:Double { 12+7*sin(t*0.42) }
@@ -94,6 +95,9 @@ struct Deck:View {
                     Image(systemName:"paperplane.fill").font(.title2).foregroundStyle(ice)
                     Text("FlightDeck").font(.system(size:24,weight:.bold))
                     Spacer()
+                    Button { showBridge = true } label: {
+                        Glyph(index:6).foregroundStyle(ice).frame(width:40,height:44)
+                    }.accessibilityLabel("ROS 2 connection")
                     Button { paused.toggle() } label:{
                         HStack(spacing:7) {
                             Circle().fill(paused ? amber:ice).frame(width:6,height:6)
@@ -121,10 +125,11 @@ struct Deck:View {
                 }.background(panel)
             }
         }.foregroundStyle(.white).buttonStyle(.plain).preferredColorScheme(.dark)
+        .sheet(isPresented:$showBridge) { BridgeView() }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds:100_000_000)
-                if !paused { t += 0.1 }
+                if !paused && !showBridge { t += 0.1 }
             }
         }
     }

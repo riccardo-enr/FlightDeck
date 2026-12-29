@@ -1,0 +1,58 @@
+import SwiftUI
+import Foundation
+
+struct BridgeView: View {
+    @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @StateObject private var link = BridgeLink()
+    @AppStorage("bridgeURL") private var address = "ws://jetson.local:8765"
+    @AppStorage("odometryTopic") private var topic = "/fmu/out/vehicle_odometry"
+    #endif
+
+    var body: some View {
+        ZStack {
+            panel.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing:18) {
+                    HStack {
+                        Text("ROS 2").font(.title.bold())
+                        Spacer()
+                        Button("Back to SIM") { dismiss() }.foregroundStyle(ice)
+                    }
+                    mono("FOXGLOVE BRIDGE  /  READ ONLY",13,ice)
+                    #if os(iOS)
+                    if let sample = link.sample {
+                        mono("● LIVE",14,mint)
+                        Horizon(roll:sample.roll,pitch:sample.pitch)
+                        mono("Roll "+num(sample.roll)+"°    Pitch "+num(sample.pitch)+"°",15)
+                        mono("Heading "+num(sample.heading)+"°",15)
+                        mono("Local altitude "+num(sample.altitude)+" m",15)
+                        mono("Speed "+(sample.speed.map(num) ?? "—")+" m/s",15)
+                        Text(topic).font(.caption).foregroundStyle(dim)
+                    } else {
+                        Text(link.status).foregroundStyle(amber)
+                    }
+                    if link.active {
+                        Button("Disconnect") { link.stop() }.buttonStyle(.bordered)
+                    } else {
+                        VStack(alignment:.leading,spacing:10) {
+                            Text("Bridge URL")
+                            TextField("ws://jetson.local:8765",text:$address).keyboardType(.URL)
+                            Text("PX4 odometry topic")
+                            TextField("/fmu/out/vehicle_odometry",text:$topic)
+                        }.textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                        Button("Connect") { link.start(address,topic) }.buttonStyle(.borderedProminent)
+                        Text("Use ws:// only on trusted Wi-Fi. Use wss:// for encrypted telemetry.").foregroundStyle(dim)
+                    }
+                    #else
+                    Text("Open FlightDeck in the native iPhone app to connect to your Jetson over Wi-Fi. This preview runs the simulator only.")
+                    mono("/fmu/out/vehicle_odometry",13,dim)
+                    #endif
+                }.padding(20)
+            }
+        }.foregroundStyle(.white).preferredColorScheme(.dark)
+        #if os(iOS)
+        .onDisappear { link.stop() }
+        #endif
+    }
+}

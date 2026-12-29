@@ -2,7 +2,7 @@
 
 A read-only SwiftUI telemetry dashboard for robotics researchers.
 
-Version 0.1 runs entirely on simulated data. It sends no flight commands and has no connection to a vehicle.
+Version 0.2 is in development. FlightDeck starts in simulation. The native iPhone app can subscribe to PX4 odometry on a local ROS 2 network. It sends no flight commands.
 
 ## Run on iPhone
 
@@ -14,13 +14,31 @@ Tap SIM to pause all three views at the same instant.
 - **Trajectory** overlays simulated flight paths, NMPC predictions and MPPI samples. Toggle layers or switch to the top view.
 - **Control** plots a selected signal and shows tracking RMSE and peak error over ten seconds.
 
+## Live odometry (0.2 preview)
+
+1. On the Jetson, source your ROS 2 workspace with matching `px4_msgs` definitions. Check `ros2 topic info /fmu/out/vehicle_odometry` and confirm a publisher of type `px4_msgs/msg/VehicleOdometry`.
+2. With the ROS 2 Foxglove Bridge installed, run `ros2 launch foxglove_bridge foxglove_bridge_launch.xml`. Keep port 8765 on a trusted lab network.
+3. Join the same Wi-Fi on your iPhone. Tap the Wi-Fi icon beside FlightDeck, enter the bridge URL (for example `ws://192.168.1.42:8765`) and adjust the topic for any namespace or version suffix. Tap **Connect** and allow local network access. Use `wss://` for a TLS-enabled bridge.
+4. Verify the readings against a stationary simulator before monitoring experiments. Stop the publisher to check that readings disappear after two seconds. Tap **Back to SIM** to disconnect and resume the simulator.
+
+The live panel expects Foxglove WebSocket v1 and little-endian ROS 2 CDR with PX4's NED pose frame and scalar-first quaternion. Local altitude is negative NED z, heading is yaw in degrees, and speed is the 3D velocity magnitude. Unknown velocity is shown as a dash. Freshness measures valid packet arrival, so replayed data can also appear live. Twelve seconds without a valid sample ends the connection.
+
+Battery, GPS, trajectory and control plots remain simulation-only. Browser previews cannot connect to the bridge. Native iOS and Jetson integration still need device testing.
+
+Run the decoder checks with a Swift toolchain from the repository root.
+
+```sh
+swiftc App/Odometry.swift Tests/DecoderCheck.swift Tests/main.swift -o /tmp/flightdeck-check
+/tmp/flightdeck-check
+```
+
 ## iPhone roadmap
 
-Read-only ROS 2 telemetry through Foxglove Bridge, RealityKit visualization, custom topic selection, MCAP playback and Apple Watch alerts.
+Additional live topics, RealityKit visualization, custom topic selection, MCAP playback and Apple Watch alerts.
 
 ## FlightDeck Linux (planned)
 
-FlightDeck Linux is a proposed Ubuntu desktop app for monitoring ROS 2 flights and comparing controller performance across experiments. The current release includes only the iPhone app with simulated telemetry.
+FlightDeck Linux is a proposed Ubuntu desktop app for monitoring ROS 2 flights and comparing controller performance across experiments. The current release includes only the iPhone app.
 
 The desktop app would subscribe directly to ROS 2 telemetry from PX4 or Gazebo and the onboard controllers. Monitoring would be read-only, with flight control remaining on the Jetson. The proposed interface uses Qt 6 and QML, with Qt Quick 3D for the flight scene.
 
