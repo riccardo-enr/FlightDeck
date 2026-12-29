@@ -1,4 +1,5 @@
 let result = checkOdometry()
 precondition(result == "PASS", result)
 precondition(checkHealth() == "PASS")
+precondition(checkMAV() == "PASS")
 print(result)

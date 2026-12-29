@@ -97,7 +97,7 @@ struct Deck:View {
                     Spacer()
                     Button { showBridge = true } label: {
                         Glyph(index:6).foregroundStyle(ice).frame(width:40,height:44)
-                    }.accessibilityLabel("ROS 2 connection")
+                    }.accessibilityLabel("Telemetry connections")
                     Button { paused.toggle() } label:{
                         HStack(spacing:7) {
                             Circle().fill(paused ? amber:ice).frame(width:6,height:6)
