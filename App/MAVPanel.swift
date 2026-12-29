@@ -29,6 +29,7 @@ struct MAVPanel: View {
                     Text("Waiting for telemetry from system \(system), component 1.").foregroundStyle(amber)
                 }
                 Button("Stop listening") { listener.stop() }.buttonStyle(.bordered)
+                LiveStudio(source:"MAVLink",log:listener.telemetry.log,keys:listener.telemetry.log.streams.keys.sorted())
             } else {
                 VStack(alignment:.leading,spacing:10) {
                     Text("Local UDP port")

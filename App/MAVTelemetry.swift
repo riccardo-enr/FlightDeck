@@ -8,6 +8,7 @@ struct MAVTelemetry {
     struct Position {
         let relativeAltitude, groundSpeed: Double
     }
+    private(set) var log = SignalLog()
     var attitude: Attitude?
     var position: Position?
     private(set) var trail = Trail()
@@ -19,6 +20,7 @@ struct MAVTelemetry {
     var receiving: Bool { !arrival.isEmpty }
 
     mutating func expire(at now: Double) {
+        log.now = now
         for (id,time) in arrival where now-time > (id == 30 || id == 33 ? 2 : 5) {
             arrival[id] = nil
             switch id {
@@ -76,6 +78,30 @@ struct MAVTelemetry {
             var p = Array(b[start..<end])
             if count < minimum { p += [UInt8](repeating:0,count:minimum-count) }
             if update(id,p,now) {
+                switch id {
+                case 0:
+                    log.record("HEARTBEAT.armed",p[6] & 128 == 0 ? 0 : 1,at:now)
+                case 1:
+                    if let battery { log.record("SYS_STATUS.battery %",Double(battery),at:now) }
+                case 24:
+                    log.record("GPS_RAW_INT.fix",Double(p[28]),at:now)
+                    if p[29] < 255 { log.record("GPS_RAW_INT.satellites",Double(p[29]),at:now) }
+                case 30:
+                    if let a = attitude {
+                        log.record("ATTITUDE.roll °",a.roll,at:now)
+                        log.record("ATTITUDE.pitch °",a.pitch,at:now)
+                        log.record("ATTITUDE.yaw °",a.heading,at:now)
+                    }
+                case 33:
+                    if let a = attitude, let location = trail.points.last {
+                        log.recordPose(.init(time:now,location:location,heading:a.heading,pitch:a.pitch,roll:a.roll))
+                    }
+                    if let p = position {
+                        log.record("GLOBAL_POSITION_INT.alt m",p.relativeAltitude,at:now)
+                        log.record("GLOBAL_POSITION_INT.speed m/s",p.groundSpeed,at:now)
+                    }
+                default: break
+                }
                 arrival[id] = now
                 version = v2 ? 2 : 1
             }

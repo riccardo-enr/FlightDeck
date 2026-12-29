@@ -116,7 +116,7 @@ colcon test --base-paths linux && colcon test-result --verbose    # or: ctest --
 
 ## FlightDeck for iPhone
 
-Version 0.3 is in development. FlightDeck starts in simulation. The native iPhone app can receive telemetry over MAVLink UDP or ROS 2 Foxglove Bridge. It sends no flight commands.
+Version 0.4 is in development. FlightDeck starts in simulation. The native iPhone app can receive telemetry over MAVLink UDP or ROS 2 Foxglove Bridge. It sends no flight commands.
 
 ### Run on iPhone
 
@@ -126,7 +126,21 @@ Tap SIM to pause all three views at the same instant.
 
 - **Dashboard** shows attitude, flight metrics and system health.
 - **Trajectory** overlays simulated flight paths, NMPC predictions and MPPI samples. Toggle layers or switch to the top view.
-- **Control** plots a selected signal and shows tracking RMSE and peak error over ten seconds.
+- **Studio** plots up to four signals with a shared time cursor.
+
+### Telemetry Studio (0.4 preview)
+
+Select **Studio** to explore 22 simulated signals. Start with Flight, NMPC, MPPI or HOSM, then tap **Signals +** to change the selection. Remove a trace before adding a fifth. Tracking RMS and maximum use the full selected window. The MPPI cost, effective sample count and solver diagnostics are illustrative.
+
+Choose a 5, 10 or 30 second window. Drag across the chart to pause and inspect a sample, or step by 0.1 seconds with the arrows. **End** moves to the newest sample. Tap **PAUSED** to resume simulation. The aircraft below the chart and the Trajectory tab follow the same simulated cursor.
+
+On iPhone, open the Wi-Fi sheet and start a connection. Scroll to Telemetry Studio in the active source. Filter fields by name, select traces and optionally enter unit labels. Traces with the same unit share a vertical range. Unlabelled traces scale independently. Unit labels do not convert values. Pinch to change the window. Save a named layout per source with SwiftData. Saving the same name replaces that layout.
+
+- **ROS 2** lists numeric fields advertised over Foxglove in little-endian ROS 2 CDR. Select fields to subscribe. Discovery covers primitive scalars and fixed arrays up to the first variable-length or compound field, with up to 256 fields per channel and messages under 64 KiB. Choose the controller's actual published fields for live plots.
+- **MAVLink** lists decoded signals as supported messages arrive, including attitude, ground speed, altitude, battery, arming state and GPS. It does not request additional streams.
+- **Freeze** takes a local snapshot while reception continues. Scrub to see the last values and measured pose at or before that time. A dash means no sample within two seconds. Timestamps and Hz use local arrival time. Each trace holds up to 4,096 samples, so fast feeds may cover less than 30 seconds. A valid position and attitude are needed to see the frozen trajectory.
+
+The browser runs the simulation in WebAssembly and keeps one temporary layout while Studio is open. Live feeds, native charts, persistent layouts and RealityKit still need iPhone validation.
 
 ### 3D trajectories (0.3 preview)
 
@@ -168,7 +182,7 @@ Attitude and position expire after two seconds. Other messages expire after five
 3. Join the same Wi-Fi on your iPhone. Tap the Wi-Fi icon beside FlightDeck, enter the bridge URL (for example `ws://192.168.1.42:8765`) and adjust the topic for any namespace or version suffix. Tap **Connect** and allow local network access. Use `wss://` for a TLS-enabled bridge.
 4. Verify the readings against a stationary simulator before monitoring experiments. Stop the publisher to check that readings disappear after two seconds. Tap **Back to SIM** to disconnect and resume the simulator.
 
-The live panel expects Foxglove WebSocket v1 and little-endian ROS 2 CDR with PX4's NED pose frame and scalar-first quaternion. Local altitude is negative NED z, heading is yaw in degrees, and speed is the 3D velocity magnitude. Unknown velocity is shown as a dash. Freshness measures valid packet arrival, so replayed data can also appear live. After 12 seconds without valid odometry, a socket failure or loss of the odometry topic, FlightDeck clears the panel and retries after 1, 2, 4 and 8 seconds. Valid odometry resets the retry count. Disconnect or leave the panel to cancel.
+The live panel expects Foxglove WebSocket v1 and little-endian ROS 2 CDR with PX4's NED pose frame and scalar-first quaternion. Local altitude is negative NED z, heading is yaw in degrees, and speed is the 3D velocity magnitude. Unknown velocity is shown as a dash. Freshness measures valid packet arrival, so replayed data can also appear live. After 12 seconds without valid odometry and no custom subscriptions, a socket failure or loss of the odometry topic, FlightDeck clears the panel and retries after 1, 2, 4 and 8 seconds. Valid odometry resets the retry count. Disconnect or leave the panel to cancel.
 
 #### Optional live telemetry
 
@@ -182,15 +196,15 @@ The client discovers these sibling topics under the same namespace as the select
 
 A dash indicates missing or unsupported data. Each optional reading becomes stale independently after five seconds. EKF alignment alone cannot establish estimator health. Bridge RTT measures WebSocket ping time every three seconds, including the return trip. It does not measure sensor latency or packet loss.
 
-Controller plots and predicted paths remain simulation-only. Browser previews cannot connect to the bridge. Native iOS and Jetson integration still need device testing.
+Built-in controller presets and predicted paths remain simulation-only. Browser previews cannot connect to the bridge. Native iOS and Jetson integration still need device testing.
 
 Run the decoder checks with a Swift toolchain from the repository root.
 
 ```sh
-swiftc App/FlightPath.swift App/Odometry.swift App/Health.swift App/MAVTelemetry.swift App/MAVFixture.swift Tests/*.swift -o /tmp/flightdeck-check
+swiftc App/Signals.swift App/FlightPath.swift App/Odometry.swift App/Health.swift App/MAVTelemetry.swift App/MAVFixture.swift Tests/*.swift -o /tmp/flightdeck-check
 /tmp/flightdeck-check
 ```
 
 ### Roadmap
 
-Live controller paths, custom topic selection, MCAP playback and Apple Watch alerts.
+Live controller paths, MCAP playback and Apple Watch alerts.

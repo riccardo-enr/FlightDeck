@@ -11,6 +11,50 @@ final class BridgeLink: ObservableObject {
     @Published private(set) var readings = [Instrument:Reading]()
     @Published private(set) var stale = Set<Instrument>()
     @Published private(set) var roundTripMS: Int?
+    struct Channel {
+        let name: String
+        let fields: [NumericField]
+    }
+    @Published private(set) var catalog = [UInt32:Channel]()
+    @Published private(set) var log = SignalLog()
+    @Published private(set) var selection = WorkspaceSelection(names:[])
+    @Published private(set) var fieldNames = [String]()
+    private func refreshFields() {
+        let keys = catalog.values.flatMap { channel in
+            channel.fields.map { channel.name+" · "+$0.name }
+        }
+        fieldNames = Set(keys).sorted()
+    }
+    private var custom = [Int:UInt32]()
+    private var nextID = 10
+
+    func select(_ names: [String]) {
+        guard let task = socket, names.count <= 4 else { return }
+        let wanted = catalog.filter { _,channel in names.contains { $0.hasPrefix(channel.name+" · ") } }
+        for (sub,id) in custom where wanted[id] == nil {
+            custom[sub] = nil
+            send(#"{"op":"unsubscribe","subscriptionIds":[\#(sub)]}"#,via:task)
+        }
+        for id in wanted.keys where !custom.values.contains(id) {
+            let sub = nextID
+            nextID += 1
+            custom[sub] = id
+            send(#"{"op":"subscribe","subscriptions":[{"id":\#(sub),"channelId":\#(id)}]}"#,via:task)
+        }
+        selection.names = names
+        log.retain(names)
+    }
+
+    private func send(_ text: String,via task: URLSessionWebSocketTask) {
+        Task { [weak self] in
+            do { try await task.send(.string(text)) }
+            catch {
+                guard let self, self.socket === task else { return }
+                self.stop(error.localizedDescription)
+            }
+        }
+    }
+
     private var retry: Task<Void, Never>?
     private var failures = 0
     private var socket: URLSessionWebSocketTask?
@@ -20,6 +64,12 @@ final class BridgeLink: ObservableObject {
     func stop(_ message: String = "Disconnected") {
         retry?.cancel()
         retry = nil
+        catalog = [:]
+        fieldNames = []
+        log = SignalLog()
+        selection.names = []
+        custom = [:]
+        nextID = 10
         readings.removeAll()
         stale.removeAll()
         roundTripMS = nil
@@ -90,8 +140,9 @@ final class BridgeLink: ObservableObject {
                         }
                     }
                 }
+                self.log.now = now
                 let age = self.lastPacket.duration(to:.now)
-                if age > .seconds(12) {
+                if age > .seconds(12), self.custom.isEmpty {
                     self.recover("No odometry. Check the topic and NED frame.",address,topic)
                     return
                 }
@@ -122,8 +173,15 @@ final class BridgeLink: ObservableObject {
                                       let id = entry["id"] as? UInt32,
                                       let schema = entry["schemaName"] as? String,
                                       entry["encoding"] as? String == "cdr",
-                                      schema.hasPrefix("px4_msgs/"),
+
                                       let type = schema.split(separator:"/").last else { continue }
+                                if let definition = entry["schema"] as? String {
+                                    let fields = NumericField.parse(definition)
+                                    if !fields.isEmpty {
+                                        self.catalog[id] = Channel(name:name,fields:fields)
+                                    }
+                                }
+                                guard schema.hasPrefix("px4_msgs/") else { continue }
                                 let sub: Int
                                 if name == topic {
                                     guard type == "VehicleOdometry", subscriptions[1] == nil else { continue }
@@ -143,7 +201,14 @@ final class BridgeLink: ObservableObject {
                                 try await task.send(.string(#"{"op":"subscribe","subscriptions":[{"id":\#(sub),"channelId":\#(id)}]}"#))
                                 guard self.socket === task else { return }
                             }
+                            self.refreshFields()
                         } else if op == "unadvertise", let ids = event["channelIds"] as? [UInt32] {
+                            for id in ids {
+                                if let old = self.catalog.removeValue(forKey:id) {
+                                    self.select(self.selection.names.filter { !$0.hasPrefix(old.name+" · ") })
+                                }
+                            }
+                            self.refreshFields()
                             for (sub,id) in subscriptions where ids.contains(id) {
                                 if sub == 1 {
                                     self.recover("Odometry topic disappeared.",address,topic)
@@ -159,17 +224,30 @@ final class BridgeLink: ObservableObject {
                             }
                         }
                     case .data(let data):
-                        guard data.count >= 17, data.count < 4096 else { continue }
+                        guard data.count >= 17, data.count < 65536 else { continue }
                         let bytes = Array(data)
-                        guard bytes[0] == 1, bytes[2...4].allSatisfy({ $0 == 0 }) else { continue }
-                        let sub = Int(bytes[1])
+                        guard bytes[0] == 1 else { continue }
+                        var sub = 0
+                        for j in 0..<4 { sub |= Int(bytes[j+1]) << (8*j) }
+                        if let id = self.custom[sub], let channel = self.catalog[id] {
+                            let now = ProcessInfo.processInfo.systemUptime
+                            for field in channel.fields {
+                                let key = channel.name+" · "+field.name
+                                if self.selection.names.contains(key), let value = field.decode(bytes) {
+                                    self.log.record(key,value,at:now)
+                                }
+                            }
+                            continue
+                        }
                         guard subscriptions[sub] != nil else { continue }
                         if sub == 1, let reading = Odometry(bytes,subscription:1) {
                             self.failures = 0
                             self.lastPacket = .now
                             self.sample = reading
                             if let p = reading.location {
-                                self.trail.record(p,at:ProcessInfo.processInfo.systemUptime)
+                                let now = ProcessInfo.processInfo.systemUptime
+                                self.trail.record(p,at:now)
+                                self.log.recordPose(.init(time:now,location:p,heading:reading.heading,pitch:reading.pitch,roll:reading.roll))
                             } else { self.trail = Trail() }
                         } else if let layout = layouts[sub] {
                             self.readings[layout.kind] = layout.decode(bytes,at:ProcessInfo.processInfo.systemUptime)
