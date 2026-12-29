@@ -11,7 +11,7 @@ Read-only flight telemetry for robotics researchers. FlightDeck never sends flig
 
 - **Monitor a flight.** See the measured and reference paths, predictions, MPPI samples, obstacles and waypoints in 3D. Switch between vehicles in a multi-drone experiment.
 - **Investigate tracking errors.** Click a moment on the trajectory to see thrust, body rates, HOSM force estimates, solver time and controller frequency at that instant, on one shared timeline.
-- **Compare experiments.** Record and replay flights, compare RMSE and peak error over matching segments, and export to CSV or MATLAB.
+- **Compare experiments.** Record and replay flights, compare RMSE and peak error over matching segments, and export to CSV.
 
 For example, after a drone overshoots a waypoint, press **Go to peak** and check whether a solver delay or a change in estimated force came first.
 

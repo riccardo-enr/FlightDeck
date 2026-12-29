@@ -1,7 +1,5 @@
 #include "analysis.hpp"
 
-#include <cstdint>
-#include <cstring>
 #include <fstream>
 #include <iomanip>
 
@@ -49,16 +47,6 @@ Table tabulate(const Vehicle& v, double from, double to) {
   for (int s = 0; s < kSignalCount; ++s)
     add(info(Signal(s)).column, [&](double t, O) { return v.value(Signal(s), t); });
   return table;
-}
-
-template <class T>
-void put(std::ostream& out, T value) {
-  out.write(reinterpret_cast<const char*>(&value), sizeof value);
-}
-
-std::string finish(std::ofstream& out, const std::string& path) {
-  out.close();
-  return out ? "" : "Could not write " + path;
 }
 }  // namespace
 
@@ -167,39 +155,8 @@ std::string exportCsv(const Vehicle& v, double from, double to, const std::strin
     }
     out << '\n';
   }
-  return finish(out, path);
-}
-
-// MAT-file level 5, uncompressed: one N x 1 double per column.
-std::string exportMat(const Vehicle& v, double from, double to, const std::string& path) {
-  const Table table = tabulate(v, from, to);
-  if (table.columns[0].empty()) return "There is no position data in this segment";
-  std::ofstream out(path, std::ios::binary);
-  char header[116];
-  std::memset(header, ' ', sizeof header);
-  const std::string text = "MATLAB 5.0 MAT-file, created by FlightDeck Linux";
-  std::memcpy(header, text.data(), text.size());
-  out.write(header, sizeof header);
-  put<uint64_t>(out, 0);
-  put<uint16_t>(out, 0x0100);
-  put<uint16_t>(out, 0x4D49);  // reads "IM" on disk when little-endian
-  constexpr uint32_t INT8 = 1, INT32 = 5, UINT32 = 6, DOUBLE = 9, MATRIX = 14, CLASS_DOUBLE = 6;
-  for (size_t c = 0; c < table.names.size(); ++c) {
-    const std::string& name = table.names[c];
-    const auto& data = table.columns[c];
-    const uint32_t paddedName = uint32_t((name.size() + 7) / 8 * 8);
-    const uint32_t bytes = uint32_t(data.size() * 8);
-    put(out, MATRIX);
-    put<uint32_t>(out, 16 + 16 + 8 + paddedName + 8 + bytes);
-    put(out, UINT32); put<uint32_t>(out, 8); put(out, CLASS_DOUBLE); put<uint32_t>(out, 0);
-    put(out, INT32); put<uint32_t>(out, 8); put(out, int32_t(data.size())); put<int32_t>(out, 1);
-    put(out, INT8); put(out, uint32_t(name.size()));
-    out.write(name.data(), long(name.size()));
-    for (size_t i = name.size(); i < paddedName; ++i) out.put(0);
-    put(out, DOUBLE); put(out, bytes);
-    out.write(reinterpret_cast<const char*>(data.data()), bytes);
-  }
-  return finish(out, path);
+  out.close();
+  return out ? "" : "Could not write " + path;
 }
 
 }  // namespace fd

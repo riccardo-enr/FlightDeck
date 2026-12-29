@@ -98,7 +98,7 @@ void exporting() {
   CHECK(lines == 101);
   std::filesystem::remove(csv);
   CHECK(!exportCsv(d.vehicles[""], 500, 600, csv).empty());
-  CHECK(!exportMat(d.vehicles[""], 100, 101, "/nonexistent/x.mat").empty());
+  CHECK(!exportCsv(d.vehicles[""], 100, 101, "/nonexistent/x.csv").empty());
 }
 
 // Frames produced by pymavlink, so the decoder is checked against another implementation.

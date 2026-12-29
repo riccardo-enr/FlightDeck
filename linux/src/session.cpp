@@ -408,9 +408,7 @@ void Session::exportSegment(const QUrl& url) {
   if (!v) return say("There is nothing to export yet");
   const QString path = url.toLocalFile();
   const double from = hasSegment() ? segment_.first : start(), to = hasSegment() ? segment_.second : end();
-  const std::string error = path.endsWith(".mat", Qt::CaseInsensitive)
-                                ? fd::exportMat(*v, from, to, path.toStdString())
-                                : fd::exportCsv(*v, from, to, path.toStdString());
+  const std::string error = fd::exportCsv(*v, from, to, path.toStdString());
   say(error.empty() ? "Saved " + path : QString::fromStdString(error));
 }
 

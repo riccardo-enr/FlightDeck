@@ -24,8 +24,7 @@ struct Match {
 struct MatchResult { std::optional<Match> match; std::string error; };
 MatchResult matchSegment(const Vehicle& a, double from, double to, const Vehicle& b);
 
-// One row per odometry sample, other signals held from their latest message. Return "" on success.
+// One row per odometry sample, other signals held from their latest message. Returns "" on success.
 std::string exportCsv(const Vehicle& v, double from, double to, const std::string& path);
-std::string exportMat(const Vehicle& v, double from, double to, const std::string& path);
 
 }  // namespace fd

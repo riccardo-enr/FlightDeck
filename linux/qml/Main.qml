@@ -32,8 +32,8 @@ ApplicationWindow {
         id: exportDialog
         title: "Export measurements"
         fileMode: FileDialog.SaveFile
-        defaultSuffix: selectedNameFilter.index === 1 ? "mat" : "csv"
-        nameFilters: ["CSV (*.csv)", "MATLAB (*.mat)"]
+        defaultSuffix: "csv"
+        nameFilters: ["CSV (*.csv)"]
         onAccepted: Session.exportSegment(selectedFile)
     }
 
