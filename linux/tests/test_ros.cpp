@@ -1,0 +1,86 @@
+// End to end over real DDS: a separate process publishes, the listener records, the bag replays.
+#include <signal.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <filesystem>
+#include <thread>
+
+#include <rclcpp/rclcpp.hpp>
+
+#include "analysis.hpp"
+#include "check.hpp"
+#include "ros_io.hpp"
+
+using namespace fd;
+using namespace std::chrono_literals;
+
+int main(int argc, char** argv) {
+  CHECK(argc == 2);
+  const pid_t publisher = fork();
+  if (publisher == 0) {
+    prctl(PR_SET_PDEATHSIG, SIGKILL);  // do not outlive a failed test
+    execl(argv[1], argv[1], "--ros-args", "-p", "vehicles:=2", nullptr);
+    _exit(127);
+  }
+  const auto bag = std::filesystem::temp_directory_path() / ("flightdeck_test_" + std::to_string(getpid()));
+  Dataset live;
+  const auto pump = [&](RosListener& listener, std::chrono::milliseconds time) {
+    for (const auto end = std::chrono::steady_clock::now() + time; std::chrono::steady_clock::now() < end;) {
+      for (const auto& m : listener.drain()) CHECK(apply(m, live));
+      std::this_thread::sleep_for(10ms);
+    }
+  };
+  {
+    RosListener listener{Topics{}};
+    pump(listener, 4s);
+    CHECK(listener.startRecording(bag).empty());
+    pump(listener, 5s);
+
+    // FlightDeck must be a pure listener.
+    rclcpp::init(0, nullptr);
+    auto observer = std::make_shared<rclcpp::Node>("observer");
+    std::this_thread::sleep_for(1s);
+    CHECK(observer->count_subscribers("/px4_1/fmu/out/vehicle_odometry") == 1);
+    for (const auto& [topic, types] : observer->get_topic_names_and_types())
+      for (const auto& p : observer->get_publishers_info_by_topic(topic))
+        CHECK(p.node_name() != "flightdeck");
+    CHECK(observer->get_service_names_and_types_by_node("flightdeck", "/").empty());
+    rclcpp::shutdown();
+    CHECK(listener.stopRecording().empty());
+  }
+  kill(publisher, SIGINT);
+  int status = 0;
+  waitpid(publisher, &status, 0);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+  std::string error;
+  const auto replay = loadBag(bag, Topics{}, error);
+  if (!error.empty()) std::fprintf(stderr, "%s\n", error.c_str());
+  CHECK(replay && error.empty());
+  for (const Dataset* d : {static_cast<const Dataset*>(&live), static_cast<const Dataset*>(replay.get())}) {
+    CHECK(d->flying() == (std::vector<std::string>{"/px4_1", "/px4_2"}));
+    CHECK(!d->obstacles.empty() && d->obstacles.v.back().size() == 3);
+    CHECK(near(d->obstacles.v.back()[0].position.x, 3.2, 1e-4));  // back from ENU
+    CHECK(near(d->obstacles.v.back()[0].yawDeg, 20, 1e-3));
+    CHECK(d->waypoints.v.back().size() == 8);
+    for (const auto& [name, v] : d->vehicles) {
+      const double t = v.end() - 0.5;
+      CHECK(v.status.v.back().mode == "OFFBOARD" && v.status.v.back().armed);
+      CHECK(near(v.battery.v.back(), 0.84, 1e-3));
+      CHECK(near(v.frequencyAt(t), 100, 15));
+      CHECK(v.value(Signal::SolverTime, t) > 4 && !std::isnan(v.value(Signal::ForceX, t)));
+      CHECK(v.prediction.at(t)->size() == 26 && v.samples.at(t)->size() == 24);
+      // Samples arrive in ENU and must land on the NED prediction they fan out from.
+      CHECK(((*v.samples.at(t))[0][0] - (*v.prediction.at(t))[0]).norm() < 0.6);
+      CHECK(segmentStats(v, v.start(), v.end()).rmse < 100);
+    }
+  }
+  const auto file = std::filesystem::directory_iterator(bag);
+  for (const auto& entry : file)
+    if (entry.path().extension() == ".mcap") CHECK(loadBag(entry.path(), Topics{}, error));
+  std::filesystem::remove_all(bag);
+  std::puts("ok");
+}

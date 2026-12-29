@@ -1,0 +1,467 @@
+#include "session.hpp"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQuaternion>
+#include <QThreadPool>
+
+namespace {
+constexpr double kLiveHistory = 600;  // s
+constexpr double kDemoHistory = 30;   // s already flown when a demo starts
+Session* instance = nullptr;
+
+QString displayName(const std::string& vehicle) {
+  if (vehicle.empty()) return "Vehicle";
+  return QString::fromStdString(vehicle[0] == '/' ? vehicle.substr(1) : vehicle);
+}
+
+double wallClock() { return double(QDateTime::currentMSecsSinceEpoch()) / 1000; }
+
+std::shared_ptr<fd::Dataset> demoRun(double errorScale, double seconds, double epoch) {
+  auto data = std::make_shared<fd::Dataset>();
+  fd::DemoVehicle vehicle;
+  vehicle.errorScale = errorScale;
+  for (long i = 0; i < long(seconds * fd::kDemoRate); ++i)
+    fd::addDemoTick(*data, "/px4_1", vehicle, epoch, i);
+  return data;
+}
+}  // namespace
+
+Session* Session::create(QQmlEngine*, QJSEngine*) {
+  QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+  return instance;
+}
+
+Session::Session(const Options& options, QObject* parent) : QObject(parent), options_(options) {
+  instance = this;
+  runs_.push_back({"Live", std::make_shared<fd::Dataset>()});
+  readConfig(options.config);
+  setSource(options.source);
+  for (const QString& file : options.files) open(QUrl::fromLocalFile(QFileInfo(file).absoluteFilePath()));
+  connect(&timer_, &QTimer::timeout, this, &Session::tick);
+  clock_.start();
+  timer_.start(33);
+}
+
+Session::~Session() {
+  stopRecording();
+  QThreadPool::globalInstance()->waitForDone();
+  instance = nullptr;
+}
+
+void Session::readConfig(const QString& path) {
+  if (path.isEmpty()) return;
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) return say("Could not open " + path);
+  QJsonParseError error;
+  const QJsonObject root = QJsonDocument::fromJson(file.readAll(), &error).object();
+  if (error.error != QJsonParseError::NoError) return say(path + ": " + error.errorString());
+  const QJsonObject topics = root["topics"].toObject(), offsets = root["vehicle_offsets"].toObject();
+  for (auto it = topics.begin(); it != topics.end(); ++it)
+    if (!topics_.rename(it.key().toStdString(), it.value().toString().toStdString()))
+      say(path + ": unknown topic \"" + it.key() + "\"");
+  for (auto it = offsets.begin(); it != offsets.end(); ++it) {
+    const QJsonArray a = it.value().toArray();
+    offsets_[it.key().toStdString()] = {float(a.at(0).toDouble()), float(a.at(1).toDouble()),
+                                        float(a.at(2).toDouble())};
+  }
+}
+
+void Session::say(const QString& text) {
+  if (message_ == text) return;
+  message_ = text;
+  emit messageChanged();
+}
+
+QStringList Session::runs() const {
+  QStringList names;
+  for (const Run& r : runs_) names << r.name;
+  return names;
+}
+
+QStringList Session::sources() const {
+#ifdef FLIGHTDECK_ROS
+  return {"ros", "mavlink", "demo"};
+#else
+  return {"mavlink", "demo"};
+#endif
+}
+
+void Session::setSource(const QString& source) {
+  if (source == source_ || !sources().contains(source)) return;
+  stopRecording();
+  mavlink_.reset();
+#ifdef FLIGHTDECK_ROS
+  ros_.reset();
+#endif
+  runs_[0].data = std::make_shared<fd::Dataset>();
+  source_ = source;
+  runs_[0].name = source == "demo" ? "Simulation" : source == "ros" ? "Live · ROS 2" : "Live · MAVLink";
+  try {
+    if (source == "mavlink") {
+      mavDecoder_ = {};
+      mavlink_ = std::make_unique<fd::MavListener>(options_.mavlinkPort);
+    }
+#ifdef FLIGHTDECK_ROS
+    if (source == "ros") ros_ = std::make_unique<fd::RosListener>(topics_);
+#endif
+  } catch (const std::exception& e) {
+    say(QString::fromUtf8(e.what()));
+  }
+  if (source == "demo") {
+    demoEpoch_ = wallClock() - kDemoHistory;
+    demoTick_ = 0;
+    if (runs_.size() == 1)
+      runs_.push_back({"Simulated baseline", demoRun(2.2, 60, demoEpoch_ - 300)});
+  }
+  clearComparison();
+  emit sourceChanged();
+  emit runsChanged();
+  run_ = -1;
+  setRun(0);
+}
+
+void Session::setRun(int index) {
+  if (index == run_ || index < 0 || index >= int(runs_.size())) return;
+  run_ = index;
+  vehicle_ = 0;
+  segment_ = {0, 0};
+  playing_ = live();
+  obstacleRevision_ = waypointRevision_ = 0;
+  refreshVehicles();
+  cursor_ = live() ? end() : start();
+  viewStart_ = start();
+  place();
+  emit viewChanged();
+  emit obstaclesChanged();
+  emit waypointsChanged();
+}
+
+void Session::setVehicle(int index) {
+  if (index == vehicle_ || index < 0 || index >= vehicleNames_.size()) return;
+  vehicle_ = index;
+  emit viewChanged();
+  emit frameChanged();
+}
+
+void Session::setPlaying(bool playing) {
+  if (playing && !live() && cursor_ >= end()) cursor_ = start();
+  playing_ = playing;
+  emit viewChanged();
+}
+
+void Session::setCursor(double t) {
+  if (playing_ && live()) setPlaying(false);
+  cursor_ = t;
+  place();
+}
+
+void Session::setWindow(double seconds) {
+  window_ = seconds;
+  viewStart_ = cursor_ - (live() && playing_ ? window_ : window_ / 2);
+  place();
+  emit viewChanged();
+}
+
+void Session::setSegment(double from, double to) {
+  if (from > to) std::swap(from, to);
+  segment_ = to - from < 0.05 ? std::pair{0.0, 0.0}
+                              : std::pair{std::max(from, start()), std::min(to, end())};
+  emit frameChanged();
+}
+
+void Session::place() {
+  const double lo = start(), hi = end();
+  cursor_ = std::clamp(cursor_, lo, std::max(lo, hi));
+  if (live() && playing_) viewStart_ = cursor_ - window_;
+  else if (cursor_ < viewStart_ || cursor_ > viewStart_ + window_) viewStart_ = cursor_ - window_ / 2;
+  viewStart_ = std::max(lo, std::min(viewStart_, std::max(lo, hi) - window_));
+  emit frameChanged();
+}
+
+void Session::refreshVehicles() {
+  QStringList names;
+  for (const auto& name : data().flying()) names << displayName(name);
+  if (names == vehicleNames_) return;
+  // Keep the same vehicle selected when another one appears before it in the list.
+  const QString selected = vehicleNames_.value(vehicle_);
+  vehicleNames_ = names;
+  vehicle_ = std::max(0, int(names.indexOf(selected)));
+  emit vehiclesChanged();
+  emit viewChanged();
+}
+
+void Session::tick() {
+  const double elapsed = double(clock_.restart()) / 1000;
+  fd::Dataset& feed = *runs_[0].data;
+#ifdef FLIGHTDECK_ROS
+  if (ros_)
+    for (const auto& m : ros_->drain()) fd::apply(m, feed);
+#endif
+  if (mavlink_)
+    for (const auto& m : mavlink_->drain()) mavDecoder_.apply(m.frame, m.t, feed);
+  if (source_ == "demo") {
+    fd::DemoVehicle a, b;
+    b.phase = 6;
+    for (const long until = long((wallClock() - demoEpoch_) * fd::kDemoRate); demoTick_ < until; ++demoTick_) {
+      fd::addDemoTick(feed, "/px4_1", a, demoEpoch_, demoTick_);
+      fd::addDemoTick(feed, "/px4_2", b, demoEpoch_, demoTick_);
+    }
+  }
+  feed.trim(feed.end() - kLiveHistory);
+
+  refreshVehicles();
+  if (const size_t n = data().obstacles.size(); n != obstacleRevision_) {
+    obstacleRevision_ = n;
+    emit obstaclesChanged();
+  }
+  if (const size_t n = data().waypoints.size(); n != waypointRevision_) {
+    waypointRevision_ = n;
+    emit waypointsChanged();
+  }
+  if (live()) {
+    if (playing_) cursor_ = end();
+    place();
+  } else if (playing_) {
+    cursor_ += elapsed;
+    if (cursor_ >= end()) {
+      playing_ = false;
+      emit viewChanged();
+    }
+    place();
+  }
+}
+
+const fd::Vehicle* Session::vehicleAt(int index) const {
+  const auto names = data().flying();
+  return index >= 0 && index < int(names.size()) ? &data().vehicles.at(names[size_t(index)]) : nullptr;
+}
+
+fd::Vec3 Session::offset(int vehicle) const {
+  const auto it = offsets_.find(vehicleNames_.value(vehicle).toStdString());
+  return it == offsets_.end() ? fd::Vec3{} : it->second;
+}
+
+QVariantMap Session::pose(int index) const {
+  const fd::Vehicle* v = vehicleAt(index);
+  const fd::Odometry* o = v ? v->odometry.at(cursor_) : nullptr;
+  if (!o) return {{"valid", false}};
+  const fd::Attitude* a = v->attitude.at(cursor_);
+  const std::array<float, 4> q = a ? a->q : std::array<float, 4>{1, 0, 0, 0};
+  // The scene's axes are NED's permuted, so a rotation keeps its angle and its axis is permuted.
+  return {{"valid", true}, {"position", toScene(o->position + offset(index))},
+          {"rotation", QQuaternion(q[0], toScene({q[1], q[2], q[3]}))}};
+}
+
+QVariantMap Session::telemetry() const {
+  QVariantMap m;
+  const fd::Vehicle* v = current();
+  m["connected"] = v && std::max(v->end(), cursor_) - v->end() < 0.5 &&
+                   (!live() || !playing_ || wallClock() - v->end() < 1);
+  if (!v) return m;
+  const double t = cursor_;
+  if (const auto* a = v->attitude.at(t)) {
+    const fd::Euler e = fd::toEuler(a->q);
+    m["roll"] = e.roll;
+    m["pitch"] = e.pitch;
+    m["heading"] = e.yaw < 0 ? e.yaw + 360 : e.yaw;
+  }
+  if (const auto* o = v->odometry.at(t)) {
+    m["altitude"] = -o->position.z;
+    m["speed"] = o->velocity.norm();
+  }
+  if (const auto* s = v->status.at(t, 5)) {
+    m["mode"] = QString::fromStdString(s->mode);
+    m["armed"] = s->armed;
+  }
+  if (const auto* b = v->battery.at(t, 10)) m["battery"] = *b * 100;
+  if (const auto* g = v->gps.at(t, 5)) {
+    static const char* fixes[] = {"No fix", "No fix", "2D fix", "3D fix", "DGPS", "RTK float", "RTK fixed"};
+    m["gpsOk"] = g->fix >= 3;
+    m["gps"] = QString("%1 · %2 sats").arg(g->fix >= 0 && g->fix < 7 ? fixes[g->fix] : "Fix").arg(g->satellites);
+  }
+  if (const auto* e = v->estimatorOk.at(t, 5)) m["estimator"] = bool(*e);
+  if (const auto* r = v->roundTripMs.at(t, 5)) m["link"] = QString("%1 ms round trip").arg(*r, 0, 'f', 1);
+  if (const auto* p = v->packetLoss.at(t, 5)) m["link"] = QString("%1% loss").arg(*p, 0, 'f', 1);
+  QVariantList values;
+  for (int s = 0; s < fd::kSignalCount; ++s) values << v->value(fd::Signal(s), t);
+  m["values"] = values;
+  const bool chosen = hasSegment();
+  const fd::Stats stats = fd::segmentStats(*v, chosen ? segment_.first : viewStart_,
+                                           chosen ? segment_.second : viewStart_ + window_);
+  m["rmse"] = stats.rmse;
+  m["peak"] = stats.peak;
+  m["peakTime"] = stats.peakTime;
+  return m;
+}
+
+QVariantList Session::signalNames() const {
+  QVariantList list;
+  for (int s = 0; s < fd::kSignalCount; ++s) {
+    const auto& i = fd::info(fd::Signal(s));
+    list << QVariantMap{{"name", QString::fromUtf8(i.name)}, {"unit", QString::fromUtf8(i.unit)}};
+  }
+  return list;
+}
+
+QVariantList Session::obstacles() const {
+  QVariantList list;
+  if (data().obstacles.empty()) return list;
+  static const char* shapes[] = {"#Cube", "#Sphere", "#Cylinder"};
+  for (const fd::Obstacle& o : data().obstacles.v.back())
+    list << QVariantMap{{"shape", shapes[o.shape]}, {"position", toScene(o.position)},
+                        {"size", QVector3D(o.size.y, o.size.z, o.size.x)}, {"yaw", -o.yawDeg}};
+  return list;
+}
+
+QVariantList Session::waypoints() const {
+  QVariantList list;
+  if (!data().waypoints.empty())
+    for (const fd::Vec3& p : data().waypoints.v.back()) list << toScene(p);
+  return list;
+}
+
+void Session::pick(const QVector3D& from, const QVector3D& to) {
+  const QVector3D direction = (to - from).normalized();
+  const auto names = data().flying();
+  double best = 0.03, when = 0;  // about 1.7 degrees away from the click
+  int who = -1;
+  for (int i = 0; i < int(names.size()); ++i) {
+    const auto& o = data().vehicles.at(names[size_t(i)]).odometry;
+    for (size_t k = o.lower(viewStart_), n = o.upper(viewStart_ + window_); k < n; ++k) {
+      const QVector3D p = toScene(o.v[k].position + offset(i)) - from;
+      const float along = QVector3D::dotProduct(p, direction);
+      if (along <= 0) continue;
+      const double off = double((p - direction * along).length() / along);
+      if (off < best) best = off, when = o.t[k], who = i;
+    }
+  }
+  if (who < 0) return;
+  setVehicle(who);
+  setPlaying(false);
+  setCursor(when);
+}
+
+void Session::open(const QUrl& url) {
+  const QString path = url.toLocalFile();
+  const bool tlog = path.endsWith(".tlog", Qt::CaseInsensitive);
+#ifndef FLIGHTDECK_ROS
+  if (!tlog) return say("Opening MCAP files needs a build with ROS 2. This build opens .tlog files.");
+#endif
+  ++loading_;
+  emit loadingChanged();
+  QThreadPool::globalInstance()->start([this, path, tlog, topics = topics_] {
+    std::string error;
+    std::shared_ptr<fd::Dataset> data;
+    if (tlog) data = fd::loadTlog(path.toStdString(), error);
+#ifdef FLIGHTDECK_ROS
+    else data = fd::loadBag(path.toStdString(), topics, error);
+#endif
+    QMetaObject::invokeMethod(this, [this, path, data, error] {
+      --loading_;
+      emit loadingChanged();
+      if (!error.empty()) say(QString::fromStdString(error));
+      if (!data) return;
+      runs_.push_back({QFileInfo(path).fileName(), data});
+      emit runsChanged();
+      setRun(int(runs_.size()) - 1);
+    }, Qt::QueuedConnection);
+  });
+}
+
+bool Session::canRecord() const { return source_ != "demo"; }
+
+void Session::toggleRecording() {
+  if (recording()) return stopRecording();
+  const QString folder = QDir::homePath() + "/flightdeck/recordings";
+  if (!QDir().mkpath(folder)) return say("Could not create " + folder);
+  QString path = folder + "/" + QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss");
+  std::string error = "This source cannot be recorded";
+  if (mavlink_) error = mavlink_->startRecording((path += ".tlog").toStdString());
+#ifdef FLIGHTDECK_ROS
+  if (ros_) error = ros_->startRecording(path.toStdString());
+#endif
+  if (!error.empty()) return say(QString::fromStdString(error));
+  recordingPath_ = path;
+  emit recordingChanged();
+}
+
+void Session::stopRecording() {
+  if (!recording()) return;
+  std::string error;
+  if (mavlink_) error = mavlink_->stopRecording();
+#ifdef FLIGHTDECK_ROS
+  if (ros_) error = ros_->stopRecording();
+#endif
+  say(error.empty() ? "Saved " + recordingPath_ : QString::fromStdString(error));
+  recordingPath_.clear();
+  emit recordingChanged();
+}
+
+void Session::exportSegment(const QUrl& url) {
+  const fd::Vehicle* v = current();
+  if (!v) return say("There is nothing to export yet");
+  const QString path = url.toLocalFile();
+  const double from = hasSegment() ? segment_.first : start(), to = hasSegment() ? segment_.second : end();
+  const std::string error = path.endsWith(".mat", Qt::CaseInsensitive)
+                                ? fd::exportMat(*v, from, to, path.toStdString())
+                                : fd::exportCsv(*v, from, to, path.toStdString());
+  say(error.empty() ? "Saved " + path : QString::fromStdString(error));
+}
+
+QStringList Session::vehiclesOf(int run) const {
+  QStringList names;
+  if (run >= 0 && run < int(runs_.size()))
+    for (const auto& name : runs_[size_t(run)].data->flying()) names << displayName(name);
+  return names;
+}
+
+void Session::clearComparison() {
+  comparison_.clear();
+  comparisonCurves_ = {};
+  emit comparisonChanged();
+}
+
+void Session::compare(int runA, int vehicleA, int runB, int vehicleB) {
+  clearComparison();
+  const auto find = [this](int run, int vehicle) -> const fd::Vehicle* {
+    if (run < 0 || run >= int(runs_.size())) return nullptr;
+    const auto& d = *runs_[size_t(run)].data;
+    const auto names = d.flying();
+    return vehicle >= 0 && vehicle < int(names.size()) ? &d.vehicles.at(names[size_t(vehicle)]) : nullptr;
+  };
+  const fd::Vehicle *a = find(runA, vehicleA), *b = find(runB, vehicleB);
+  const auto fail = [this](const QString& text) {
+    comparison_ = {{"error", text}};
+    emit comparisonChanged();
+  };
+  if (!a || !b) return fail("Choose two runs with vehicle data");
+  if (a == b) return fail("Choose two different runs or vehicles");
+  // The segment marked on the Flight page applies when run A is the run shown there.
+  double from = a->start(), to = a->end();
+  if (runA == run_) {
+    from = hasSegment() ? segment_.first : viewStart_;
+    to = hasSegment() ? segment_.second : std::min(viewStart_ + window_, a->end());
+  }
+  const auto [match, error] = fd::matchSegment(*a, from, to, *b);
+  if (!match) return fail(QString::fromStdString(error));
+  const auto stats = [](const fd::Stats& s) {
+    return QVariantList{s.rmse, s.rmseXY, s.rmseZ, s.peak, s.solverMean, s.solverPeak, s.frequencyMean};
+  };
+  comparison_ = {{"a", stats(fd::segmentStats(*a, from, to))},
+                 {"b", stats(fd::segmentStats(*b, from + match->offset, to + match->offset))},
+                 {"duration", to - from},
+                 {"startA", from - runs_[size_t(runA)].data->start()},
+                 {"startB", from + match->offset - runs_[size_t(runB)].data->start()},
+                 {"residual", match->residual * 100}};
+  comparisonCurves_ = {a->curve(fd::Signal::TrackingError, from, to),
+                       b->curve(fd::Signal::TrackingError, from + match->offset, to + match->offset)};
+  for (double& t : comparisonCurves_.first.t) t -= from;
+  for (double& t : comparisonCurves_.second.t) t -= from + match->offset;
+  emit comparisonChanged();
+}

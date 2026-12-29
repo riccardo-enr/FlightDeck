@@ -1,0 +1,159 @@
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+#include "analysis.hpp"
+#include "check.hpp"
+#include "demo.hpp"
+#include "mavlink.hpp"
+#include "topics.hpp"
+
+using namespace fd;
+
+namespace {
+void errorsAndFrequency() {
+  Vehicle v;
+  for (int i = 0; i <= 500; ++i) {
+    const double t = 1000 + i * 0.01;
+    v.reference.add(t, {float(i) * 0.01f, 0, -2});
+    v.odometry.add(t + 0.005, {{float(i) * 0.01f + 0.005f, 0.03f, -2.04f}, {}});  // off by 5 cm
+    if (i < 300) v.command.add(t, {});
+  }
+  const Stats s = segmentStats(v, 1000, 1004.9);
+  CHECK(near(s.rmse, 5, 0.01) && near(s.rmseXY, 3, 0.01) && near(s.rmseZ, 4, 0.01));
+  CHECK(near(s.peak, 5, 0.02));
+  CHECK(near(v.frequencyAt(1002.5), 100, 0.5));
+  CHECK(v.frequencyAt(1003.5) < 60);  // commands stop at 1003: the rate falls at once
+  CHECK(v.frequencyAt(1004.5) == 0);
+  CHECK(std::isnan(v.value(Signal::SolverTime, 1002)));
+  CHECK(!v.referenceAt(1006.0));  // a stale reference is not held forever
+  v.commandsAreSampled = true;
+  CHECK(std::isnan(v.frequencyAt(1002.5)));
+}
+
+void attitude() {
+  const float h = std::sqrt(0.5f);
+  CHECK(near(toEuler({h, h, 0, 0}).roll, 90, 0.01));
+  CHECK(near(toEuler({h, 0, 0, h}).yaw, 90, 0.01));
+}
+
+void matching() {
+  Dataset a, b;
+  DemoVehicle vehicle, late;
+  late.phase = -7.3;  // the same reference, flown 7.3 s later into the run
+  late.errorScale = 2;
+  for (long i = 0; i < 4000; ++i) {
+    addDemoTick(a, "", vehicle, 1000, i);
+    addDemoTick(b, "", late, 5000, i);
+  }
+  const auto r = matchSegment(a.vehicles[""], 1010, 1020, b.vehicles[""]);
+  CHECK(r.match);
+  CHECK(near(r.match->offset, 4007.3, 0.02) && r.match->residual < 0.02);
+  // Too long for run B, and a reference run B never flew.
+  CHECK(!matchSegment(a.vehicles[""], 1000, 1039.9, Vehicle{}).match);
+  Vehicle elsewhere;
+  for (int i = 0; i < 4000; ++i) elsewhere.reference.add(i * 0.01, {50, 50, -2});
+  CHECK(!matchSegment(a.vehicles[""], 1010, 1020, elsewhere).match);
+}
+
+void topicNames() {
+  const Topics topics;
+  const auto status = topics.match("/px4_2/fmu/out/vehicle_status_v4", "px4_msgs/msg/VehicleStatus");
+  CHECK(status && status->role == Role::Status && status->vehicle == "/px4_2" && status->version == 4);
+  CHECK(topics.match("/fmu/out/vehicle_odometry", "px4_msgs/msg/VehicleOdometry")->vehicle.empty());
+  CHECK(!topics.match("/fmu/out/vehicle_odometry", "nav_msgs/msg/Odometry"));
+  CHECK(!topics.match("/px4_1/obstacles", "visualization_msgs/msg/MarkerArray"));
+  Topics custom;
+  CHECK(custom.rename("force", "/hosm/force") && !custom.rename("nope", "/x"));
+  CHECK(custom.match("/d1/hosm/force", "geometry_msgs/msg/Vector3Stamped")->vehicle == "/d1");
+}
+
+void trimming() {
+  Dataset d;
+  DemoVehicle vehicle;
+  for (long i = 0; i < 6000; ++i) {
+    addDemoTick(d, "", vehicle, 0, i);
+    d.trim(d.end() - 20);
+  }
+  CHECK(d.end() - d.start() >= 19.9 && d.end() - d.start() < 30);
+  CHECK(!d.obstacles.empty());
+}
+
+void exporting() {
+  Dataset d;
+  for (long i = 0; i < 100; ++i) addDemoTick(d, "", {}, 100, i);
+  const std::string csv = std::filesystem::temp_directory_path() / "flightdeck_test.csv";
+  CHECK(exportCsv(d.vehicles[""], 100, 101, csv).empty());
+  std::ifstream in(csv);
+  std::string line;
+  int lines = 0;
+  long commas = 0;
+  while (std::getline(in, line)) {
+    const long n = std::count(line.begin(), line.end(), ',');
+    CHECK(!lines || n == commas);
+    commas = n;
+    ++lines;
+  }
+  CHECK(lines == 101);
+  std::filesystem::remove(csv);
+  CHECK(!exportCsv(d.vehicles[""], 500, 600, csv).empty());
+  CHECK(!exportMat(d.vehicles[""], 100, 101, "/nonexistent/x.mat").empty());
+}
+
+// Frames produced by pymavlink, so the decoder is checked against another implementation.
+void mavlink(const std::string& path) {
+  std::string error;
+  const auto d = loadTlog(path, error);
+  CHECK(d && error.empty());
+  CHECK(d->flying() == (std::vector<std::string>{"MAV 1", "MAV 2"}));
+  const Vehicle& v = d->vehicles.at("MAV 1");
+  const double t = v.end();
+  const Odometry* o = v.odometry.at(t);
+  CHECK(o && near(o->position.x, 1.5, 1e-6) && near(o->position.y, -2.5, 1e-6) && near(o->position.z, -3.5, 1e-6));
+  CHECK(near(o->velocity.y, 0.2, 1e-6));
+  CHECK(near(v.value(Signal::TrackingError, t), 10, 0.01));
+  const Euler e = toEuler(v.attitude.at(t)->q);
+  CHECK(near(e.roll, 0.1 * kRadToDeg, 0.01) && near(e.pitch, -0.2 * kRadToDeg, 0.01) && near(e.yaw, 0.3 * kRadToDeg, 0.01));
+  CHECK(near(v.value(Signal::YawRate, t), 0.6 * kRadToDeg, 0.01));
+  CHECK(near(v.value(Signal::Thrust, t), 55, 0.01));
+  CHECK(std::isnan(v.value(Signal::Frequency, t)));
+  CHECK(v.status.v.back().armed && v.status.v.back().mode == "OFFBOARD");
+  CHECK(near(v.battery.v.back(), 0.77, 1e-6));
+  CHECK(v.gps.v.back().fix == 3 && v.gps.v.back().satellites == 17);
+  CHECK(v.estimatorOk.v.back() == 1);
+  // System 2 sends ODOMETRY only, yawed 90 degrees and moving forward: forward is east.
+  const Vehicle& w = d->vehicles.at("MAV 2");
+  CHECK(near(w.odometry.v.back().velocity.x, 0, 1e-5) && near(w.odometry.v.back().velocity.y, 2, 1e-5));
+  // One frame in ten was dropped from system 1.
+  CHECK(near(v.packetLoss.v.back(), 10, 4));
+}
+
+void damagedFrames(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+  size_t whole = 0, damaged = 0;
+  const auto count = [&](size_t& n) { return [&n](MavFrame&& f) { n += f.message == 32; }; };
+  MavParser one, bytewise, broken;
+  one.feed(bytes.data(), bytes.size(), count(whole));
+  size_t split = 0;
+  for (uint8_t b : bytes) bytewise.feed(&b, 1, count(split));
+  CHECK(whole > 10 && split == whole);
+  for (size_t i = 0; i < bytes.size(); i += 97) bytes[i] ^= 0x55;
+  broken.feed(bytes.data(), bytes.size(), count(damaged));
+  CHECK(damaged < whole);
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  CHECK(argc == 2);
+  errorsAndFrequency();
+  attitude();
+  matching();
+  topicNames();
+  trimming();
+  exporting();
+  mavlink(argv[1]);
+  damagedFrames(argv[1]);
+  std::puts("ok");
+}

@@ -1,0 +1,165 @@
+// Everything the interface shows: the runs, the shared time cursor and the current source.
+#pragma once
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QQmlEngine>
+#include <QStringList>
+#include <QTimer>
+#include <QUrl>
+#include <QVariant>
+#include <QVector3D>
+
+#include <deque>
+#include <memory>
+
+#include "analysis.hpp"
+#include "dataset.hpp"
+#include "demo.hpp"
+#include "mavlink.hpp"
+#include "topics.hpp"
+#ifdef FLIGHTDECK_ROS
+#include "ros_io.hpp"
+#endif
+
+struct Options {
+  QString source;  // "ros", "mavlink" or "demo"
+  int mavlinkPort = 14550;
+  QString config;
+  QStringList files;
+};
+
+class Session : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_SINGLETON
+  Q_PROPERTY(QStringList runs READ runs NOTIFY runsChanged)
+  Q_PROPERTY(int run READ run WRITE setRun NOTIFY viewChanged)
+  Q_PROPERTY(QStringList vehicles READ vehicles NOTIFY vehiclesChanged)
+  Q_PROPERTY(int vehicle READ vehicle WRITE setVehicle NOTIFY viewChanged)
+  Q_PROPERTY(QStringList sources READ sources CONSTANT)
+  Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
+  Q_PROPERTY(bool live READ live NOTIFY viewChanged)
+  Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY viewChanged)
+  Q_PROPERTY(double cursor READ cursor WRITE setCursor NOTIFY frameChanged)
+  Q_PROPERTY(double start READ start NOTIFY frameChanged)
+  Q_PROPERTY(double end READ end NOTIFY frameChanged)
+  Q_PROPERTY(double viewStart READ viewStart NOTIFY frameChanged)
+  Q_PROPERTY(double window READ window WRITE setWindow NOTIFY viewChanged)
+  Q_PROPERTY(double segmentStart READ segmentStart NOTIFY frameChanged)
+  Q_PROPERTY(double segmentEnd READ segmentEnd NOTIFY frameChanged)
+  Q_PROPERTY(bool hasSegment READ hasSegment NOTIFY frameChanged)
+  Q_PROPERTY(QVariantMap telemetry READ telemetry NOTIFY frameChanged)
+  Q_PROPERTY(QVariantList signalNames READ signalNames CONSTANT)
+  Q_PROPERTY(QVariantList obstacles READ obstacles NOTIFY obstaclesChanged)
+  Q_PROPERTY(QVariantList waypoints READ waypoints NOTIFY waypointsChanged)
+  Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
+  Q_PROPERTY(bool canRecord READ canRecord NOTIFY sourceChanged)
+  Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
+  Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+  Q_PROPERTY(QVariantMap comparison READ comparison NOTIFY comparisonChanged)
+
+ public:
+  explicit Session(const Options& options, QObject* parent = nullptr);
+  ~Session() override;
+  static Session* create(QQmlEngine*, QJSEngine*);
+
+  QStringList runs() const;
+  int run() const { return run_; }
+  void setRun(int index);
+  QStringList vehicles() const { return vehicleNames_; }
+  int vehicle() const { return vehicle_; }
+  void setVehicle(int index);
+  QStringList sources() const;
+  QString source() const { return source_; }
+  void setSource(const QString& source);
+  bool live() const { return run_ == 0; }
+  bool playing() const { return playing_; }
+  void setPlaying(bool playing);
+  double cursor() const { return cursor_; }
+  void setCursor(double t);
+  double start() const { return data().start(); }
+  double end() const { return data().end(); }
+  double viewStart() const { return viewStart_; }
+  double window() const { return window_; }
+  void setWindow(double seconds);
+  bool hasSegment() const { return segment_.second > segment_.first; }
+  double segmentStart() const { return segment_.first; }
+  double segmentEnd() const { return segment_.second; }
+  QVariantMap telemetry() const;
+  QVariantList signalNames() const;
+  QVariantList obstacles() const;
+  QVariantList waypoints() const;
+  bool recording() const { return !recordingPath_.isEmpty(); }
+  bool canRecord() const;
+  bool loading() const { return loading_ > 0; }
+  QString message() const { return message_; }
+  QVariantMap comparison() const { return comparison_; }
+
+  Q_INVOKABLE void open(const QUrl& file);
+  Q_INVOKABLE void toggleRecording();
+  Q_INVOKABLE void exportSegment(const QUrl& file);
+  Q_INVOKABLE void setSegment(double from, double to);
+  Q_INVOKABLE QStringList vehiclesOf(int run) const;
+  Q_INVOKABLE void compare(int runA, int vehicleA, int runB, int vehicleB);
+  Q_INVOKABLE void clearComparison();
+  Q_INVOKABLE QVariantMap pose(int vehicle) const;
+  // Moves the cursor to the point on the shown trajectory nearest a ray through the scene.
+  Q_INVOKABLE void pick(const QVector3D& from, const QVector3D& to);
+  Q_INVOKABLE void dismissMessage() { say(""); }
+
+  const fd::Dataset& data() const { return *runs_[size_t(run_)].data; }
+  const fd::Vehicle* vehicleAt(int index) const;
+  const fd::Vehicle* current() const { return vehicleAt(vehicle_); }
+  fd::Vec3 offset(int vehicle) const;
+  const std::pair<fd::Curve, fd::Curve>& comparisonCurves() const { return comparisonCurves_; }
+
+ signals:
+  void runsChanged();
+  void vehiclesChanged();
+  void viewChanged();
+  void frameChanged();
+  void sourceChanged();
+  void obstaclesChanged();
+  void waypointsChanged();
+  void recordingChanged();
+  void loadingChanged();
+  void messageChanged();
+  void comparisonChanged();
+
+ private:
+  struct Run { QString name; std::shared_ptr<fd::Dataset> data; };
+  void tick();
+  void place();  // keeps the cursor inside the data and the window around the cursor
+  void refreshVehicles();
+  void stopRecording();
+  void readConfig(const QString& path);
+  void say(const QString& text);
+
+  Options options_;
+  fd::Topics topics_;
+  std::map<std::string, fd::Vec3> offsets_;
+  std::deque<Run> runs_;  // the first is always the live source
+  int run_ = 0, vehicle_ = 0, loading_ = 0;
+  QStringList vehicleNames_;
+  QString source_, message_, recordingPath_;
+  bool playing_ = true;
+  double cursor_ = 0, viewStart_ = 0, window_ = 20;
+  std::pair<double, double> segment_{0, 0};
+  size_t obstacleRevision_ = 0, waypointRevision_ = 0;
+  QVariantMap comparison_;
+  std::pair<fd::Curve, fd::Curve> comparisonCurves_;
+
+  std::unique_ptr<fd::MavListener> mavlink_;
+  fd::MavDecoder mavDecoder_;
+#ifdef FLIGHTDECK_ROS
+  std::unique_ptr<fd::RosListener> ros_;
+#endif
+  double demoEpoch_ = 0;
+  long demoTick_ = 0;
+  QTimer timer_;
+  QElapsedTimer clock_;
+};
+
+// NED metres to Qt Quick 3D metres: x east, y up, z south.
+inline QVector3D toScene(const fd::Vec3& p) { return {p.y, -p.z, -p.x}; }

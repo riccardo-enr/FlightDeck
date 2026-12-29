@@ -1,0 +1,67 @@
+// Items drawn in C++: time plots, the attitude indicator and trajectory lines.
+#pragma once
+
+#include <QQmlEngine>
+#include <QQuick3DGeometry>
+#include <QQuickPaintedItem>
+
+#include "session.hpp"
+
+class PlotItem : public QQuickPaintedItem {
+  Q_OBJECT
+  QML_ELEMENT
+  // Index into Session.signalNames, or -1 for the comparison overlay.
+  Q_PROPERTY(int signalIndex MEMBER signal_ NOTIFY changed)
+
+ public:
+  explicit PlotItem(QQuickItem* parent = nullptr);
+  void paint(QPainter* painter) override;
+  Q_INVOKABLE double timeAt(double x) const;
+
+ signals:
+  void changed();
+
+ private:
+  double plotWidth() const;
+  int signal_ = 0;
+};
+
+class HorizonItem : public QQuickPaintedItem {
+  Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(double roll MEMBER roll_ NOTIFY changed)
+  Q_PROPERTY(double pitch MEMBER pitch_ NOTIFY changed)
+
+ public:
+  explicit HorizonItem(QQuickItem* parent = nullptr);
+  void paint(QPainter* painter) override;
+
+ signals:
+  void changed();
+
+ private:
+  double roll_ = 0, pitch_ = 0;
+};
+
+class TrackGeometry : public QQuick3DGeometry {
+  Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(int vehicle MEMBER vehicle_ NOTIFY changed)
+  Q_PROPERTY(Layer layer MEMBER layer_ NOTIFY changed)
+  Q_PROPERTY(float radius MEMBER radius_ NOTIFY changed)
+
+ public:
+  enum Layer { Actual, Reference, Prediction, Samples };
+  Q_ENUM(Layer)
+  TrackGeometry();
+
+ signals:
+  void changed();
+
+ private:
+  void rebuild();
+  std::vector<fd::Line> lines() const;
+  int vehicle_ = 0;
+  Layer layer_ = Actual;
+  float radius_ = 0.02f;
+};

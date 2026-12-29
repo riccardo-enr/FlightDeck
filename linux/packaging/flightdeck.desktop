@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FlightDeck
+Comment=Read-only flight telemetry
+Exec=flightdeck %F
+Icon=flightdeck
+Categories=Science;Robotics;
+Terminal=false

@@ -1,0 +1,79 @@
+#include <QCommandLineParser>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QQuick3D>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSurfaceFormat>
+#include <QTimer>
+
+#include <csignal>
+
+#include "session.hpp"
+
+int main(int argc, char** argv) {
+  QGuiApplication app(argc, argv);
+  app.setApplicationName("FlightDeck");
+  app.setDesktopFileName("flightdeck");
+  app.setWindowIcon(QIcon(":/qt/qml/FlightDeck/packaging/flightdeck.svg"));
+
+  QCommandLineParser parser;
+  parser.setApplicationDescription("Read-only flight telemetry for robotics researchers.");
+  parser.addHelpOption();
+  parser.addPositionalArgument("files", "Recordings to open: .mcap, a rosbag2 directory or .tlog", "[files...]");
+  const QCommandLineOption demo("demo", "Show a simulated flight.");
+  const QCommandLineOption mavlink("mavlink", "Listen for MAVLink on this UDP port instead of ROS 2.", "port");
+  const QCommandLineOption config("config", "Topic names and vehicle offsets, as JSON.", "file");
+  QCommandLineOption grab("screenshot", "Save the window after three seconds and quit.", "file");
+  QCommandLineOption page("page", "Page to start on: flight or compare.", "name", "flight");
+  grab.setFlags(QCommandLineOption::HiddenFromHelp);
+  page.setFlags(QCommandLineOption::HiddenFromHelp);
+  parser.addOptions({demo, mavlink, config, grab, page});
+  parser.process(app);
+
+  Options options;
+#ifdef FLIGHTDECK_ROS
+  options.source = "ros";
+#else
+  options.source = "mavlink";
+#endif
+  if (parser.isSet(mavlink)) {
+    bool ok = false;
+    options.source = "mavlink";
+    options.mavlinkPort = parser.value(mavlink).toInt(&ok);
+    if (!ok || options.mavlinkPort < 1 || options.mavlinkPort > 65535) {
+      qCritical("--mavlink needs a UDP port, for example --mavlink 14550");
+      return 2;
+    }
+  }
+  if (parser.isSet(demo)) options.source = "demo";
+  options.config = parser.value(config);
+  options.files = parser.positionalArguments();
+
+  QQuickStyle::setStyle("Basic");
+  QSurfaceFormat::setDefaultFormat(QQuick3D::idealSurfaceFormat());
+
+  // Quit through the event loop on Ctrl+C, so that a recording is closed properly.
+  static volatile std::sig_atomic_t interrupted = 0;
+  std::signal(SIGINT, [](int) { interrupted = 1; });
+  std::signal(SIGTERM, [](int) { interrupted = 1; });
+  QTimer watch;
+  QObject::connect(&watch, &QTimer::timeout, &app, [] { if (interrupted) QCoreApplication::quit(); });
+  watch.start(100);
+
+  Session session(options);
+  QQmlApplicationEngine engine;
+  engine.addImportPath("qrc:/qt/qml");
+  engine.load(QUrl("qrc:/qt/qml/FlightDeck/qml/Main.qml"));
+  if (engine.rootObjects().isEmpty()) return 1;
+
+  if (parser.value(page) == "compare")
+    QTimer::singleShot(1000, &app, [&] { engine.rootObjects().first()->setProperty("page", 1); });
+  if (parser.isSet(grab))
+    QTimer::singleShot(3000, &app, [&] {
+      auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+      QCoreApplication::exit(window->grabWindow().save(parser.value(grab)) ? 0 : 1);
+    });
+  return app.exec();
+}

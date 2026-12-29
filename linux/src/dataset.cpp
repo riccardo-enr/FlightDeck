@@ -1,0 +1,170 @@
+#include "dataset.hpp"
+
+namespace fd {
+
+namespace {
+constexpr double kReferenceGap = 0.5;
+const std::array<SignalInfo, kSignalCount> kSignals{{
+    {"Tracking error", "cm", "tracking_error_cm"},
+    {"HOSM force north", "N", "force_north_n"},
+    {"HOSM force east", "N", "force_east_n"},
+    {"HOSM force down", "N", "force_down_n"},
+    {"Thrust command", "%", "thrust_pct"},
+    {"Roll rate", "°/s", "roll_rate_dps"},
+    {"Pitch rate", "°/s", "pitch_rate_dps"},
+    {"Yaw rate", "°/s", "yaw_rate_dps"},
+    {"Solver time", "ms", "solver_ms"},
+    {"Controller frequency", "Hz", "controller_hz"},
+}};
+
+double axis(Vec3 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
+int rateAxis(Signal s) { return int(s) - int(Signal::RollRate); }
+bool isRate(Signal s) { return s >= Signal::RollRate && s <= Signal::YawRate; }
+
+template <class T, class F>
+Curve collect(const Series<T>& s, double from, double to, F f) {
+  Curve c;
+  for (size_t i = s.lower(from), n = s.upper(to); i < n; ++i) {
+    c.t.push_back(s.t[i]);
+    c.v.push_back(f(s.t[i], s.v[i]));
+  }
+  return c;
+}
+}  // namespace
+
+const SignalInfo& info(Signal s) { return kSignals.at(size_t(s)); }
+
+Euler toEuler(const std::array<float, 4>& q) {
+  const double w = q[0], x = q[1], y = q[2], z = q[3];
+  return {std::atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)) * kRadToDeg,
+          std::asin(std::clamp(2 * (w * y - z * x), -1.0, 1.0)) * kRadToDeg,
+          std::atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)) * kRadToDeg};
+}
+
+std::optional<Vec3> Vehicle::referenceAt(double t) const {
+  const size_t i = reference.upper(t);
+  if (i == 0 || t - reference.t[i - 1] > kReferenceGap) return {};
+  const Vec3 a = reference.v[i - 1];
+  if (i == reference.size()) return a;
+  const double gap = reference.t[i] - reference.t[i - 1];
+  if (gap > kReferenceGap) return a;
+  return a + (reference.v[i] - a) * float((t - reference.t[i - 1]) / gap);
+}
+
+double Vehicle::frequencyAt(double t) const {
+  if (commandsAreSampled) return kNaN;
+  const auto& times = command.empty() ? accelerationCommand.t : command.t;
+  const auto first = std::upper_bound(times.begin(), times.end(), t - 1.0);
+  const auto last = std::upper_bound(first, times.end(), t);
+  const auto n = last - first;
+  if (times.empty() || times.front() > t) return kNaN;
+  if (n < 2) return 0;
+  const double span = *(last - 1) - *first, period = span / double(n - 1);
+  if (period <= 0) return 0;
+  // A stalled controller must read low even while old commands are still inside the window.
+  return double(n - 1) / (t - *(last - 1) > 2 * period ? t - *first : span);
+}
+
+double Vehicle::value(Signal s, double t) const {
+  if (s == Signal::TrackingError) {
+    const auto* o = odometry.at(t);
+    const auto r = referenceAt(t);
+    return o && r ? (o->position - *r).norm() * 100 : kNaN;
+  }
+  if (isRate(s)) {
+    const auto* o = attitude.at(t);
+    return o ? axis(o->rates, rateAxis(s)) * kRadToDeg : kNaN;
+  }
+  if (s == Signal::Thrust) {
+    const auto* c = command.at(t);
+    return c ? c->thrust * 100 : kNaN;
+  }
+  if (s == Signal::SolverTime) {
+    const auto* m = solverMs.at(t);
+    return m ? *m : kNaN;
+  }
+  if (s == Signal::Frequency) return frequencyAt(t);
+  const auto* f = force.at(t);
+  return f ? axis(*f, int(s) - int(Signal::ForceX)) : kNaN;
+}
+
+Curve Vehicle::curve(Signal s, double from, double to) const {
+  if (s == Signal::TrackingError)
+    return collect(odometry, from, to, [this](double t, const Odometry& o) {
+      const auto r = referenceAt(t);
+      return r ? (o.position - *r).norm() * 100 : kNaN;
+    });
+  if (isRate(s))
+    return collect(attitude, from, to, [s](double, const Attitude& o) {
+      return axis(o.rates, rateAxis(s)) * kRadToDeg;
+    });
+  if (s == Signal::Thrust)
+    return collect(command, from, to, [](double, const Command& c) { return c.thrust * 100.0; });
+  if (s == Signal::SolverTime)
+    return collect(solverMs, from, to, [](double, float ms) { return double(ms); });
+  if (s == Signal::Frequency) {
+    Curve c;
+    if (!flying() || commandsAreSampled) return c;
+    const double lo = std::max(from, start()), hi = std::min(to, end());
+    for (long k = long(std::ceil(lo * 10)); k <= long(std::floor(hi * 10)); ++k) {
+      c.t.push_back(double(k) / 10);
+      c.v.push_back(frequencyAt(double(k) / 10));
+    }
+    return c;
+  }
+  const int i = int(s) - int(Signal::ForceX);
+  return collect(force, from, to, [i](double, Vec3 f) { return axis(f, i); });
+}
+
+Curve Vehicle::setpointCurve(Signal s, double from, double to) const {
+  if (!isRate(s)) return {};
+  return collect(command, from, to, [s](double, const Command& c) {
+    return axis(c.rates, rateAxis(s)) * kRadToDeg;
+  });
+}
+
+void Vehicle::trim(double before) {
+  odometry.trim(before); attitude.trim(before); reference.trim(before); referencePath.trim(before);
+  prediction.trim(before); samples.trim(before); force.trim(before); command.trim(before);
+  accelerationCommand.trim(before); solverMs.trim(before); battery.trim(before);
+  status.trim(before); gps.trim(before); estimatorOk.trim(before); roundTripMs.trim(before);
+  packetLoss.trim(before);
+}
+
+double Vehicle::start() const {
+  if (odometry.empty() || attitude.empty()) return odometry.empty() ? attitude.t.front() : odometry.t.front();
+  return std::min(odometry.t.front(), attitude.t.front());
+}
+
+double Vehicle::end() const {
+  if (odometry.empty() || attitude.empty()) return odometry.empty() ? attitude.t.back() : odometry.t.back();
+  return std::max(odometry.t.back(), attitude.t.back());
+}
+
+std::vector<std::string> Dataset::flying() const {
+  std::vector<std::string> names;
+  for (const auto& [name, v] : vehicles)
+    if (v.flying()) names.push_back(name);
+  return names;
+}
+
+double Dataset::start() const {
+  double t = std::numeric_limits<double>::infinity();
+  for (const auto& [name, v] : vehicles)
+    if (v.flying()) t = std::min(t, v.start());
+  return std::isfinite(t) ? t : 0;
+}
+
+double Dataset::end() const {
+  double t = 0;
+  for (const auto& [name, v] : vehicles)
+    if (v.flying()) t = std::max(t, v.end());
+  return t;
+}
+
+void Dataset::trim(double before) {
+  for (auto& [name, v] : vehicles) v.trim(before);
+  // Obstacles and waypoints are usually latched, so they stay valid however old they are.
+}
+
+}  // namespace fd

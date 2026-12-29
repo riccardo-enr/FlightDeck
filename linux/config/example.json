@@ -1,0 +1,13 @@
+{
+  "topics": {
+    "reference": "/position_controller/reference",
+    "prediction": "/position_controller/prediction",
+    "samples": "/position_controller/samples",
+    "solver_time": "/position_controller/solve_time_ms",
+    "force": "/wrench_observer/external_force"
+  },
+  "vehicle_offsets": {
+    "px4_1": [0, 0, 0],
+    "px4_2": [0, 3, 0]
+  }
+}
