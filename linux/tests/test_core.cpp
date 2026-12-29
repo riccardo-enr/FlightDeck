@@ -24,6 +24,7 @@ void errorsAndFrequency() {
   CHECK(near(s.rmse, 5, 0.01) && near(s.rmseXY, 3, 0.01) && near(s.rmseZ, 4, 0.01));
   CHECK(near(s.peak, 5, 0.02));
   CHECK(near(v.frequencyAt(1002.5), 100, 0.5));
+  CHECK(std::isnan(v.frequencyAt(1000.1)));  // too early to tell
   CHECK(v.frequencyAt(1003.5) < 60);  // commands stop at 1003: the rate falls at once
   CHECK(v.frequencyAt(1004.5) == 0);
   CHECK(std::isnan(v.value(Signal::SolverTime, 1002)));
@@ -129,6 +130,35 @@ void mavlink(const std::string& path) {
   CHECK(near(v.packetLoss.v.back(), 10, 4));
 }
 
+// The checksum does not cover the log's timestamps, so a damaged one must not stretch the flight.
+void damagedTimestamp(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  std::vector<char> bytes{std::istreambuf_iterator<char>(in), {}};
+  bytes[0] = 0x7F;
+  const std::string copy = std::filesystem::temp_directory_path() / "flightdeck_test.tlog";
+  std::ofstream(copy, std::ios::binary).write(bytes.data(), long(bytes.size()));
+  std::string error;
+  const auto d = loadTlog(copy, error);
+  std::filesystem::remove(copy);
+  CHECK(d && d->end() - d->start() < 10);
+}
+
+// The autopilot reboots after a dropout, and its clock starts again from zero.
+void autopilotRestart() {
+  MavDecoder decoder;
+  Dataset d;
+  for (int i = 0; i < 400; ++i) {
+    MavFrame f;
+    f.system = f.component = 1;
+    f.message = 32;  // LOCAL_POSITION_NED
+    const uint32_t bootMs = uint32_t(i < 200 ? 90000 + i * 50 : 500 + (i - 200) * 50);
+    std::memcpy(f.payload.data(), &bootMs, 4);
+    decoder.apply(f, 1000 + i * 0.05 + (i < 200 ? 0 : 3), d);
+  }
+  CHECK(d.vehicles.at("MAV 1").odometry.size() == 400);
+  CHECK(near(d.end() - d.start(), 22.95, 0.01));
+}
+
 void damagedFrames(const std::string& path) {
   std::ifstream in(path, std::ios::binary);
   std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
@@ -155,5 +185,7 @@ int main(int argc, char** argv) {
   exporting();
   mavlink(argv[1]);
   damagedFrames(argv[1]);
+  damagedTimestamp(argv[1]);
+  autopilotRestart();
   std::puts("ok");
 }

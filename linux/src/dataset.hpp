@@ -17,6 +17,10 @@ namespace fd {
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 constexpr double kRadToDeg = 57.29577951308232;
 
+// Unix time in seconds that never jumps: the system clock is read once, so a later time sync cannot
+// make live samples arrive out of order.
+double now();
+
 struct Vec3 {
   float x = 0, y = 0, z = 0;
   Vec3 operator+(Vec3 o) const { return {x + o.x, y + o.y, z + o.z}; }

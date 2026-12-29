@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-mavlink:
+    name: Linux, MAVLink only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake qt6-base-dev qt6-declarative-dev qt6-quick3d-dev libqt6svg6 \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
+            qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
+            qml6-module-qtqml-workerscript qml6-module-qt-labs-folderlistmodel \
+            qml6-module-quick3d qml6-module-quick3d-helpers \
+            xvfb libgl1-mesa-dri
+      - name: Build
+        run: |
+          cmake -S linux -B build -DFLIGHTDECK_ROS=OFF -DCMAKE_CXX_FLAGS=-Werror
+          cmake --build build -j"$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Open every page
+        run: |
+          mkdir screenshots
+          for page in flight compare; do
+            xvfb-run -a -s "-screen 0 1440x900x24" timeout 60 \
+              build/flightdeck --demo --page $page --screenshot screenshots/$page.png 2>&1 | tee $page.log
+          done
+          # QML mistakes are only reported at run time.
+          ! grep -E '\.qml:[0-9]+' flight.log compare.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+
+  linux-ros:
+    name: Linux, ROS 2 Jazzy, PX4 ${{ matrix.px4 }}
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - px4: "1.17"
+            ref: v1.17.0
+          - px4: "1.18"
+            ref: release/1.18
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: flightdeck
+      - uses: actions/checkout@v4
+        with:
+          repository: PX4/px4_msgs
+          ref: ${{ matrix.ref }}
+          path: px4_msgs
+      - name: Install Qt and rosbag2
+        run: |
+          apt-get update
+          apt-get install -y qt6-base-dev qt6-declarative-dev qt6-quick3d-dev ros-jazzy-rosbag2-storage-mcap \
+            ros-jazzy-nav-msgs ros-jazzy-visualization-msgs
+      - name: Build
+        run: |
+          # Only the messages FlightDeck uses. All of them take several times longer.
+          cd px4_msgs && rm -rf srv && mkdir keep
+          for m in $(grep -oE '"px4_msgs/msg/[A-Za-z]+' ../flightdeck/linux/src/topics.cpp | cut -d/ -f3 | sort -u); do mv msg/$m.msg keep/; done
+          rm -rf msg && mv keep msg && cd ..
+          source /opt/ros/jazzy/setup.bash
+          colcon build --packages-up-to flightdeck_linux --event-handlers console_direct+
+      - name: Test
+        run: |
+          source install/setup.bash
+          colcon test --packages-select flightdeck_linux --event-handlers console_direct+
+          colcon test-result --verbose
+
+  iphone:
+    name: iPhone
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decoder checks
+        run: |
+          grep -A1 '^swiftc App' README.md | tee check.sh
+          bash -e check.sh
+      - name: Build the app
+        run: |
+          xcodebuild build -project FlightDeck.xcodeproj -target FlightDeck -configuration Debug \
+            -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO

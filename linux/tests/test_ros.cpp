@@ -78,9 +78,12 @@ int main(int argc, char** argv) {
       CHECK(segmentStats(v, v.start(), v.end()).rmse < 100);
     }
   }
-  const auto file = std::filesystem::directory_iterator(bag);
-  for (const auto& entry : file)
-    if (entry.path().extension() == ".mcap") CHECK(loadBag(entry.path(), Topics{}, error));
+  // What a power cut leaves behind: no metadata, and a file that stops part way.
+  std::filesystem::remove(bag / "metadata.yaml");
+  for (const auto& entry : std::filesystem::directory_iterator(bag))
+    std::filesystem::resize_file(entry.path(), std::filesystem::file_size(entry.path()) * 2 / 3);
+  const auto cut = loadBag(bag, Topics{}, error);
+  CHECK(cut && cut->end() - cut->start() > 1);
   std::filesystem::remove_all(bag);
   std::puts("ok");
 }

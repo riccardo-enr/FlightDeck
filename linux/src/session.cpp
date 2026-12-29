@@ -20,8 +20,6 @@ QString displayName(const std::string& vehicle) {
   return QString::fromStdString(vehicle[0] == '/' ? vehicle.substr(1) : vehicle);
 }
 
-double wallClock() { return double(QDateTime::currentMSecsSinceEpoch()) / 1000; }
-
 std::shared_ptr<fd::Dataset> demoRun(double errorScale, double seconds, double epoch) {
   auto data = std::make_shared<fd::Dataset>();
   fd::DemoVehicle vehicle;
@@ -114,7 +112,7 @@ void Session::setSource(const QString& source) {
     say(QString::fromUtf8(e.what()));
   }
   if (source == "demo") {
-    demoEpoch_ = wallClock() - kDemoHistory;
+    demoEpoch_ = fd::now() - kDemoHistory;
     demoTick_ = 0;
     if (runs_.size() == 1)
       runs_.push_back({"Simulated baseline", demoRun(2.2, 60, demoEpoch_ - 300)});
@@ -134,7 +132,8 @@ void Session::setRun(int index) {
   playing_ = live();
   obstacleRevision_ = waypointRevision_ = 0;
   refreshVehicles();
-  cursor_ = live() ? end() : start();
+  // Vehicles appear one by one, so a replay opens where the shown vehicle has a position.
+  cursor_ = live() ? end() : current() && !current()->odometry.empty() ? current()->odometry.t.front() : start();
   viewStart_ = start();
   place();
   emit viewChanged();
@@ -208,7 +207,7 @@ void Session::tick() {
   if (source_ == "demo") {
     fd::DemoVehicle a, b;
     b.phase = 6;
-    for (const long until = long((wallClock() - demoEpoch_) * fd::kDemoRate); demoTick_ < until; ++demoTick_) {
+    for (const long until = long((fd::now() - demoEpoch_) * fd::kDemoRate); demoTick_ < until; ++demoTick_) {
       fd::addDemoTick(feed, "/px4_1", a, demoEpoch_, demoTick_);
       fd::addDemoTick(feed, "/px4_2", b, demoEpoch_, demoTick_);
     }
@@ -262,7 +261,7 @@ QVariantMap Session::telemetry() const {
   QVariantMap m;
   const fd::Vehicle* v = current();
   m["connected"] = v && std::max(v->end(), cursor_) - v->end() < 0.5 &&
-                   (!live() || !playing_ || wallClock() - v->end() < 1);
+                   (!live() || !playing_ || fd::now() - v->end() < 1);
   if (!v) return m;
   const double t = cursor_;
   if (const auto* a = v->attitude.at(t)) {

@@ -90,10 +90,6 @@ std::string modeName(uint8_t autopilot, uint32_t custom) {
   if (main && main < std::size(mains)) return mains[main];
   return "MODE " + std::to_string(main);
 }
-
-double now() {
-  return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 }  // namespace
 
 void MavParser::feed(const uint8_t* data, size_t size,
@@ -288,8 +284,7 @@ std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error) {
   std::ifstream in(path, std::ios::binary);
   if (!in) { error = "Could not open " + path; return {}; }
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
-  auto data = std::make_shared<Dataset>();
-  MavDecoder decoder;
+  std::vector<MavPacket> packets;
   size_t at = 0;
   while (at + 8 + 2 < bytes.size()) {
     uint64_t us = 0;
@@ -304,10 +299,20 @@ std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error) {
     bool good = false;
     MavParser().feed(p, total, [&](MavFrame&& f) {
       good = true;
-      decoder.apply(f, double(us) / 1e6, *data);
+      packets.push_back({double(us) / 1e6, std::move(f)});
     });
     at += good ? 8 + total : 1;
   }
+  // The checksum does not cover the log's own timestamps. Drop any far from the rest, because one
+  // damaged value would stretch the flight over centuries.
+  std::vector<double> times;
+  for (const MavPacket& p : packets) times.push_back(p.t);
+  const auto middle = times.begin() + long(times.size() / 2);
+  std::nth_element(times.begin(), middle, times.end());
+  auto data = std::make_shared<Dataset>();
+  MavDecoder decoder;
+  for (const MavPacket& p : packets)
+    if (std::abs(p.t - *middle) < 86400) decoder.apply(p.frame, p.t, *data);
   if (data->flying().empty()) { error = "No vehicle telemetry in " + path; return {}; }
   return data;
 }

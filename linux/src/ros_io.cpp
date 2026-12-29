@@ -198,10 +198,6 @@ void applyUnchecked(const RosMessage& m, Dataset& data) {
     default: break;
   }
 }
-
-double now() {
-  return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 }  // namespace
 
 bool apply(const RosMessage& message, Dataset& data) {
@@ -382,7 +378,16 @@ std::shared_ptr<Dataset> loadBag(const std::string& path, const Topics& topics, 
     rosbag2_cpp::Reader reader;
     rosbag2_storage::StorageOptions storage;
     storage.uri = path;
-    if (!std::filesystem::is_directory(path)) storage.storage_id = "mcap";
+    if (!std::filesystem::is_directory(path)) {
+      storage.storage_id = "mcap";
+    } else if (!std::filesystem::exists(std::filesystem::path(path) / "metadata.yaml")) {
+      // The recorder was killed before it could write the metadata. The MCAP file still reads.
+      for (const auto& entry : std::filesystem::directory_iterator(path))
+        if (entry.path().extension() == ".mcap") {
+          storage.uri = entry.path();
+          storage.storage_id = "mcap";
+        }
+    }
     reader.open(storage, {"cdr", "cdr"});
     std::map<std::string, TopicMatch> wanted;
     std::map<std::pair<Role, std::string>, std::string> newest;

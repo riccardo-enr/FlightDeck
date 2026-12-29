@@ -84,10 +84,11 @@ void PlotItem::paint(QPainter* p) {
       if (!std::isnan(v)) low = std::min(low, v), high = std::max(high, v);
   const bool empty = low > high;
   if (empty) low = 0, high = 1;
+  const bool positive = low >= 0;
   if (signal_ <= 0) low = 0;  // errors read best from zero
   const double pad = std::max((high - low) * 0.08, 0.05);
   high += pad;
-  if (signal_ > 0) low -= pad;
+  if (signal_ > 0) low = positive ? std::max(0.0, low - pad) : low - pad;
 
   if (s.hasSegment() && signal_ >= 0) {
     const auto x = [&](double t) { return r.left() + std::clamp((t - from) / span, 0.0, 1.0) * r.width(); };

@@ -1,5 +1,7 @@
 #include "dataset.hpp"
 
+#include <chrono>
+
 namespace fd {
 
 namespace {
@@ -32,6 +34,13 @@ Curve collect(const Series<T>& s, double from, double to, F f) {
 }
 }  // namespace
 
+double now() {
+  using namespace std::chrono;
+  static const double start = duration<double>(system_clock::now().time_since_epoch()).count();
+  static const auto begin = steady_clock::now();
+  return start + duration<double>(steady_clock::now() - begin).count();
+}
+
 const SignalInfo& info(Signal s) { return kSignals.at(size_t(s)); }
 
 Euler toEuler(const std::array<float, 4>& q) {
@@ -57,7 +66,7 @@ double Vehicle::frequencyAt(double t) const {
   const auto first = std::upper_bound(times.begin(), times.end(), t - 1.0);
   const auto last = std::upper_bound(first, times.end(), t);
   const auto n = last - first;
-  if (times.empty() || times.front() > t) return kNaN;
+  if (times.empty() || times.front() > t - 0.3) return kNaN;  // too few commands to judge yet
   if (n < 2) return 0;
   const double span = *(last - 1) - *first, period = span / double(n - 1);
   if (period <= 0) return 0;
