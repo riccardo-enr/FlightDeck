@@ -52,16 +52,15 @@ struct FlightScene {
         return FlightScene(layers:[[path]],drone:.zero,yaw:heading,pitch:pitch,roll:roll,metresPerUnit:scale)
     }
 
+    static func simulatedPoint(_ s: Double, actual: Bool) -> Point3 {
+        let a = s*0.32
+        let error = actual ? errorCM(s)/100 : 0
+        return Point3(8.7*sin(a)+error*cos(s),1.8*cos(2*a)+0.7*sin(a)+error*sin(s),5.8*sin(2*a))
+    }
+
     static func simulation(_ t: Double) -> FlightScene {
-        func reference(_ s: Double) -> Point3 {
-            let a = s*0.32
-            return Point3(8.7*sin(a),1.8*cos(2*a)+0.7*sin(a),5.8*sin(2*a))
-        }
-        func actual(_ s: Double) -> Point3 {
-            let p = reference(s)
-            let error = errorCM(s)/100
-            return Point3(p.x+error*cos(s),p.y+error*sin(s),p.z)
-        }
+        func reference(_ s: Double) -> Point3 { simulatedPoint(s,actual:false) }
+        func actual(_ s: Double) -> Point3 { simulatedPoint(s,actual:true) }
         let current = actual(t)
         let past = (0...96).map { actual(t-12+Double($0)/8) }
         let route = (0...120).map { reference(Double($0)*Double.pi/19.2) }

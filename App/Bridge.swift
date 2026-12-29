@@ -83,6 +83,7 @@ struct BridgeView: View {
                 }
             }.padding().background(Color.black.opacity(0.25)).clipShape(RoundedRectangle(cornerRadius:16))
             Button("Disconnect") { link.stop() }.buttonStyle(.bordered)
+            LiveStudio(source:"ROS 2",log:link.log,keys:link.fieldNames) { link.select($0) }
         } else {
             VStack(alignment:.leading,spacing:10) {
                 Text("Bridge URL")

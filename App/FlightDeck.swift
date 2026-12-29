@@ -1,8 +1,17 @@
 import SwiftUI
 import Foundation
 
+#if os(iOS)
+import SwiftData
+#endif
+
 @main struct FlightDeck: App {
-    var body: some Scene { WindowGroup { Deck() } }
+    var body: some Scene {
+        WindowGroup { Deck() }
+        #if os(iOS)
+        .modelContainer(for:StudioLayout.self)
+        #endif
+    }
 }
 
 let ice = Color(red:0.22,green:0.86,blue:1)
@@ -12,6 +21,7 @@ let amber = Color(red:1,green:0.67,blue:0.19)
 let mint = Color(red:0.31,green:0.91,blue:0.67)
 
 func num(_ x:Double)->String {
+    guard x.isFinite, abs(x) < Double(Int.max)/11 else { return "—" }
     let v = Int((abs(x)*10).rounded())
     return (x < -0.05 ? "−" : "") + "\(v/10).\(v%10)"
 }
@@ -81,9 +91,10 @@ struct Deck:View {
     @State var t = 0.0
     @State var paused = false
     @State var tab = 0
-    @State var metric = 0
+    @State var pick = WorkspaceSelection(names:["Tracking error","Solver time","NMPC cost"])
+    @State var lag = 0.0
     @State private var showBridge = false
-    let names = ["Dashboard","Trajectory","Control"]
+    let names = ["Dashboard","Trajectory","Studio"]
 
     var roll:Double { 12+7*sin(t*0.42) }
     var pitch:Double { 4+3*sin(t*0.65) }
@@ -98,7 +109,7 @@ struct Deck:View {
                     Button { showBridge = true } label: {
                         Glyph(index:6).foregroundStyle(ice).frame(width:40,height:44)
                     }.accessibilityLabel("Telemetry connections")
-                    Button { paused.toggle() } label:{
+                    Button { paused.toggle(); if !paused { lag = 0 } } label:{
                         HStack(spacing:7) {
                             Circle().fill(paused ? amber:ice).frame(width:6,height:6)
                             mono(paused ? "PAUSED":"SIM",12,paused ? amber:ice)
@@ -109,8 +120,8 @@ struct Deck:View {
                 ScrollView {
                     VStack(spacing:15) {
                         if tab == 0 { dashboard }
-                        else if tab == 1 { Track(t:t) }
-                        else { Analysis(t:t,metric:$metric) }
+                        else if tab == 1 { Track(t:t-lag) }
+                        else { Analysis(t:t,paused:$paused,lag:$lag,pick:$pick) }
                     }.padding(.horizontal,16).padding(.bottom,20)
                 }
                 HStack(spacing:0) {
