@@ -45,6 +45,75 @@ struct Scope: View {
         inspect()
         lag = min(Double(seconds),max(0,newLag))
     }
+    // Kept in separate functions: as one expression this is too much for the Swift type checker.
+    func grid(_ w: Double) -> some View {
+        Path { p in
+            for j in 0...4 {
+                let y = 6+Double(j)*34
+                segment(&p,0,y,w,y)
+            }
+            for j in 0...10 {
+                let x = w*Double(j)/10
+                segment(&p,x,6,x,142)
+            }
+        }.stroke(dim.opacity(0.17),lineWidth:1)
+    }
+    @ViewBuilder func curves(_ w: Double) -> some View {
+        #if os(iOS)
+        Chart {
+            ForEach(0..<traces.count,id: \.self) { i in
+                let trace = traces[i]
+                let range = scale(trace)
+                ForEach(trace.points.indices,id: \.self) { j in
+                    let sample = trace.points[j]
+                    LineMark(x:.value("Seconds",sample.time-end),
+                             y:.value("Relative value",(sample.value-range.0)/range.1),
+                             series:.value("Signal",trace.name))
+                        .foregroundStyle(traceColors[i])
+                }
+            }
+        }
+        .chartXScale(domain: -Double(seconds)...0.0)
+        .chartYScale(domain: 0.0...1.0)
+        .chartXAxis(.hidden).chartYAxis(.hidden).chartLegend(.hidden)
+        .frame(height:136)
+        #else
+        ForEach(0..<traces.count,id: \.self) { i in
+            let trace = traces[i]
+            let range = scale(trace)
+            Path { p in
+                var previous: Double?
+                for sample in trace.points {
+                    let x = w*(1+(sample.time-end)/Double(seconds))
+                    let y = 142-(sample.value-range.0)/range.1*136
+                    let at = CGPoint(x:x,y:y)
+                    if let prev = previous, sample.time-prev <= 2 { p.addLine(to:at) }
+                    else { p.move(to:at) }
+                    previous = sample.time
+                }
+            }.stroke(traceColors[i],lineWidth:2)
+        }
+        #endif
+    }
+    func plot(_ w: Double) -> some View {
+        ZStack {
+            grid(w)
+            curves(w)
+            let x = w*(1-lag/Double(seconds))
+            Path { p in segment(&p,x,0,x,148) }.stroke(Color.white.opacity(0.8),lineWidth:1.5)
+            if traces.isEmpty { Text("Select a signal below").foregroundStyle(dim) }
+        }.frame(width:w,height:148).contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance:0).onChanged { v in
+            seek(Double(seconds)*(1-Double(v.location.x)/max(1,w)))
+        })
+        #if os(iOS)
+        .simultaneousGesture(MagnifyGesture().onEnded { v in
+            let step = v.magnification > 1 ? -1:1
+            seconds = spans[min(2,max(0,(spans.firstIndex(of:seconds) ?? 1)+step))]
+            lag = min(lag,Double(seconds))
+        })
+        #endif
+    }
     var body: some View {
         VStack(spacing:10) {
             HStack(spacing:6) {
@@ -61,68 +130,7 @@ struct Scope: View {
                     Spacer()
                     mono(lag > 0 ? "−"+num(lag)+" s":"LATEST",12,ice)
                 }
-                GeometryReader { g in
-                    ZStack {
-                        Path { p in
-                            for j in 0...4 {
-                                let y = 6+Double(j)*34
-                                segment(&p,0,y,g.size.width,y)
-                            }
-                            for j in 0...10 {
-                                let x = g.size.width*Double(j)/10
-                                segment(&p,x,6,x,142)
-                            }
-                        }.stroke(dim.opacity(0.17),lineWidth:1)
-                        #if os(iOS)
-                        Chart {
-                            ForEach(0..<traces.count,id: \.self) { i in
-                                let trace = traces[i]
-                                let range = scale(trace)
-                                ForEach(trace.points.indices,id: \.self) { j in
-                                    let sample = trace.points[j]
-                                    LineMark(x:.value("Seconds",sample.time-end),
-                                             y:.value("Relative value",(sample.value-range.0)/range.1),
-                                             series:.value("Signal",trace.name))
-                                        .foregroundStyle(traceColors[i])
-                                }
-                            }
-                        }
-                        .chartXScale(domain: -Double(seconds)...0.0)
-                        .chartYScale(domain: 0.0...1.0)
-                        .chartXAxis(.hidden).chartYAxis(.hidden).chartLegend(.hidden)
-                        .frame(height:136)
-                        #else
-                        ForEach(0..<traces.count,id: \.self) { i in
-                            let trace = traces[i]
-                            let range = scale(trace)
-                            Path { p in
-                                var previous: Double?
-                                for sample in trace.points {
-                                    let x = g.size.width*(1+(sample.time-end)/Double(seconds))
-                                    let y = 142-(sample.value-range.0)/range.1*136
-                                    let at = CGPoint(x:x,y:y)
-                                    if let prev = previous, sample.time-prev <= 2 { p.addLine(to:at) }
-                                    else { p.move(to:at) }
-                                    previous = sample.time
-                                }
-                            }.stroke(traceColors[i],lineWidth:2)
-                        }
-                        #endif
-                        let x = g.size.width*(1-lag/Double(seconds))
-                        Path { p in segment(&p,x,0,x,148) }.stroke(Color.white.opacity(0.8),lineWidth:1.5)
-                        if traces.isEmpty { Text("Select a signal below").foregroundStyle(dim) }
-                    }.frame(width:g.size.width,height:148).contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance:0).onChanged { v in
-                        seek(Double(seconds)*(1-v.location.x/max(1,g.size.width)))
-                    })
-                    #if os(iOS)
-                    .simultaneousGesture(MagnifyGesture().onEnded { v in
-                        let step = v.magnification > 1 ? -1:1
-                        seconds = spans[min(2,max(0,(spans.firstIndex(of:seconds) ?? 1)+step))]
-                        lag = min(lag,Double(seconds))
-                    })
-                    #endif
-                }.frame(height:148)
+                GeometryReader { g in plot(Double(g.size.width)) }.frame(height:148)
                 HStack { mono("−\(seconds) s",11,dim); Spacer(); mono("0 s",11,dim) }
                 ForEach(0..<traces.count,id: \.self) { i in
                     let trace = traces[i]
