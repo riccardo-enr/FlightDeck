@@ -33,6 +33,23 @@ struct BridgeView: View {
                         Text(link.status).foregroundStyle(amber)
                     }
                     if link.active {
+                        VStack(spacing:14) {
+                            ForEach(Instrument.allCases,id: \.rawValue) { kind in
+                                let reading = link.readings[kind]
+                                let stale = link.stale.contains(kind)
+                                HStack {
+                                    Text(kind.title)
+                                    Spacer()
+                                    mono(stale ? "Stale" : (reading?.value ?? "—"),14,
+                                         stale || reading?.warning == true ? amber : ice)
+                                }
+                            }
+                            HStack {
+                                Text("Bridge RTT")
+                                Spacer()
+                                mono(link.roundTripMS.map { "\($0) ms" } ?? "—",14,ice)
+                            }
+                        }.padding().background(Color.black.opacity(0.25)).clipShape(RoundedRectangle(cornerRadius:16))
                         Button("Disconnect") { link.stop() }.buttonStyle(.bordered)
                     } else {
                         VStack(alignment:.leading,spacing:10) {
