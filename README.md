@@ -24,7 +24,8 @@ Both screenshots show the built-in simulation.
 On Ubuntu 24.04:
 
 ```sh
-sudo apt install build-essential cmake qt6-base-dev qt6-declarative-dev qt6-quick3d-dev libqt6svg6 \
+sudo apt install build-essential cmake qt6-base-dev qt6-declarative-dev qt6-quick3d-dev \
+  qt6-shadertools-dev libqt6svg6 \
   qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
   qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
   qml6-module-qtqml-workerscript qml6-module-qt-labs-folderlistmodel \

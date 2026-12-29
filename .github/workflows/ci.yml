@@ -18,16 +18,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Qt
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake qt6-base-dev qt6-declarative-dev qt6-quick3d-dev libqt6svg6 \
-            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
-            qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
-            qml6-module-qtqml-workerscript qml6-module-qt-labs-folderlistmodel \
-            qml6-module-quick3d qml6-module-quick3d-helpers \
-            xvfb libgl1-mesa-dri
+          # The README's own command, so that it stays correct.
+          sed -n '/^sudo apt install build-essential/,/[^\\]$/p' README.md | sed 's/apt install/apt-get install -y/' | tee install.sh
+          bash -e install.sh
+          sudo apt-get install -y xvfb libgl1-mesa-dri
       - name: Build
         run: |
           cmake -S linux -B build -DFLIGHTDECK_ROS=OFF -DCMAKE_CXX_FLAGS=-Werror
@@ -67,10 +65,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: flightdeck
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: PX4/px4_msgs
           ref: ${{ matrix.ref }}
@@ -78,8 +76,9 @@ jobs:
       - name: Install Qt and rosbag2
         run: |
           apt-get update
-          apt-get install -y qt6-base-dev qt6-declarative-dev qt6-quick3d-dev ros-jazzy-rosbag2-storage-mcap \
-            ros-jazzy-nav-msgs ros-jazzy-visualization-msgs
+          sed -n '/^sudo apt install build-essential/,/[^\\]$/p' flightdeck/README.md | sed 's/^sudo apt install/apt-get install -y/' | tee install.sh
+          bash -e install.sh
+          apt-get install -y ros-jazzy-rosbag2-storage-mcap
       - name: Build
         run: |
           # Only the messages FlightDeck uses. All of them take several times longer.
@@ -99,7 +98,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Decoder checks
         run: |
           grep -A1 '^swiftc App' README.md | tee check.sh
