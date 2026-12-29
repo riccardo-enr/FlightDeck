@@ -10,6 +10,7 @@ struct MAVTelemetry {
     }
     var attitude: Attitude?
     var position: Position?
+    private(set) var trail = Trail()
     var mode: String?
     var battery: Int?
     var gps: String?
@@ -25,7 +26,7 @@ struct MAVTelemetry {
             case 1: battery = nil
             case 24: gps = nil
             case 30: attitude = nil
-            case 33: position = nil
+            case 33: position = nil; trail = Trail()
             default: break
             }
         }
@@ -74,14 +75,14 @@ struct MAVTelemetry {
             // MAVLink 2 omits trailing zero bytes.
             var p = Array(b[start..<end])
             if count < minimum { p += [UInt8](repeating:0,count:minimum-count) }
-            if update(id,p) {
+            if update(id,p,now) {
                 arrival[id] = now
                 version = v2 ? 2 : 1
             }
         }
     }
 
-    private mutating func update(_ id: Int, _ p: [UInt8]) -> Bool {
+    private mutating func update(_ id: Int, _ p: [UInt8], _ now: Double) -> Bool {
         func word(_ i: Int) -> UInt32 {
             var n: UInt32 = 0
             for j in 0..<4 { n |= UInt32(p[i+j]) << (8*j) }
@@ -110,6 +111,10 @@ struct MAVTelemetry {
             guard abs(r) <= 180.01, abs(pitch) <= 90.01, abs(yaw) <= 180.01 else { return false }
             attitude = Attitude(roll:r,pitch:pitch,heading:yaw < 0 ? yaw+360 : yaw)
         case 33: // GLOBAL_POSITION_INT
+            let lat = Double(Int32(bitPattern:word(4)))/1e7
+            let lon = Double(Int32(bitPattern:word(8)))/1e7
+            guard abs(lat) <= 90, abs(lon) <= 180 else { return false }
+            trail.global(latitude:lat,longitude:lon,altitude:Double(Int32(bitPattern:word(16)))/1000,at:now)
             let x = speed(20), y = speed(22)
             position = Position(relativeAltitude:Double(Int32(bitPattern:word(16)))/1000,
                                 groundSpeed:sqrt(x*x+y*y))

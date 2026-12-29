@@ -57,6 +57,9 @@ struct BridgeView: View {
             mono("Heading "+num(sample.heading)+"°",15)
             mono("Local altitude "+num(sample.altitude)+" m",15)
             mono("Speed "+(sample.speed.map(num) ?? "—")+" m/s",15)
+            if !link.trail.points.isEmpty {
+                FlightViewer(scene:.measured(link.trail,heading:sample.heading,pitch:sample.pitch,roll:sample.roll),live:true)
+            }
             Text(topic).font(.caption).foregroundStyle(dim)
         } else {
             Text(link.status).foregroundStyle(amber)

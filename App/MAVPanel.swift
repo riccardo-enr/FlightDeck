@@ -22,6 +22,9 @@ struct MAVPanel: View {
                 if listener.telemetry.receiving {
                     mono("● LIVE  ·  MAVLink \(listener.telemetry.version)",13,mint)
                     MAVInstruments(state:listener.telemetry)
+                    if let a = listener.telemetry.attitude, !listener.telemetry.trail.points.isEmpty {
+                        FlightViewer(scene:.measured(listener.telemetry.trail,heading:a.heading,pitch:a.pitch,roll:a.roll),live:true)
+                    }
                 } else {
                     Text("Waiting for telemetry from system \(system), component 1.").foregroundStyle(amber)
                 }

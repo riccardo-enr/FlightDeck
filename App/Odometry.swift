@@ -3,6 +3,7 @@ import Foundation
 struct Odometry {
     let roll, pitch, heading, altitude: Double
     let speed: Double?
+    let location: Point3?
 
     // Foxglove v1 MessageData header followed by ROS 2 CDR_LE.
     // Offsets below are relative to the first field after encapsulation.
@@ -32,6 +33,8 @@ struct Odometry {
         let yaw = atan2(2*(w*z+x*y), 1-2*(y*y+z*z))*deg
         heading = yaw < 0 ? yaw+360 : yaw
         altitude = -zDown
+        let north = scalar(20), east = scalar(24)
+        location = abs(north) < 1e7 && abs(east) < 1e7 ? Point3(east,-zDown,-north) : nil
         let v = [scalar(52), scalar(56), scalar(60)]
         let magnitude = sqrt(v.reduce(0.0) { $0 + $1*$1 })
         speed = (1...3).contains(bytes[base+48]) && magnitude < 1e6 ? magnitude : nil
