@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 final class BridgeLink: ObservableObject {
     @Published private(set) var sample: Odometry?
+    @Published private(set) var trail = Trail()
     @Published private(set) var status = "Disconnected"
     @Published private(set) var active = false
     @Published private(set) var readings = [Instrument:Reading]()
@@ -28,6 +29,7 @@ final class BridgeLink: ObservableObject {
         socket = nil
         active = false
         sample = nil
+        trail = Trail()
         status = message
     }
 
@@ -95,6 +97,7 @@ final class BridgeLink: ObservableObject {
                 }
                 if age > .seconds(2), self.sample != nil {
                     self.sample = nil
+                    self.trail = Trail()
                     self.status = "Stale telemetry · waiting for data"
                 }
             }
@@ -165,6 +168,9 @@ final class BridgeLink: ObservableObject {
                             self.failures = 0
                             self.lastPacket = .now
                             self.sample = reading
+                            if let p = reading.location {
+                                self.trail.record(p,at:ProcessInfo.processInfo.systemUptime)
+                            } else { self.trail = Trail() }
                         } else if let layout = layouts[sub] {
                             self.readings[layout.kind] = layout.decode(bytes,at:ProcessInfo.processInfo.systemUptime)
                             self.stale.remove(layout.kind)

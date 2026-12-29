@@ -4,7 +4,6 @@ import SwiftUI
 import Charts
 #endif
 
-func errorCM(_ t:Double)->Double { 8+3*sin(t*2)+2*cos(t*4.6)+sin(t*7) }
 
 struct Analysis:View {
     let t:Double
@@ -72,74 +71,6 @@ struct Analysis:View {
                     }.padding(.horizontal,15).frame(height:42).foregroundStyle(metric == i ? ice:.white)
                     .background(metric == i ? ice.opacity(0.16):panel).clipShape(RoundedRectangle(cornerRadius:12))
                 }
-            }
-        }
-    }
-}
-
-struct Track:View {
-    let t:Double
-    @State var top = false
-    @State var show = [true,true,true,true]
-    let colors = [ice,Color.white,amber,Color.purple]
-    let labels = ["Actual","Reference","NMPC prediction","MPPI samples"]
-    func point(_ x:Double,_ layer:Int,_ sample:Int = 0)->CGPoint {
-        let a = x*0.24
-        let r = layer == 1 ? 113.0:113+errorCM(x)*0.6
-        let spread = Double(sample)*sin((x-t)*0.65)*3
-        let h = top ? 0:sin(x*0.3)*20
-        return CGPoint(x:155+(r+spread)*cos(a),y:155+(r+spread)*sin(a)*(top ? 1:0.6)-h)
-    }
-    func line(_ layer:Int)->Path {
-        Path { p in
-            let count = layer == 3 ? 7:0
-            for j in -count...count {
-                for i in 0...90 {
-                    var x = t+Double(i)/20
-                    if layer == 0 { x = t-14+14*Double(i)/90 }
-                    if layer == 1 { x = Double(i)*Double.pi/10.8 }
-                    if i == 0 { p.move(to:point(x,layer,j)) }
-                    else { p.addLine(to:point(x,layer,j)) }
-                }
-            }
-        }
-    }
-    var body:some View {
-        HStack {
-            Text("Trajectory").font(.title2.bold())
-            Spacer()
-            Button(top ? "Orbit view":"Top view") { top.toggle() }.foregroundStyle(ice)
-        }
-        ZStack {
-            Path { p in
-                for i in 0...12 {
-                    let x = Double(i)*25+5
-                    segment(&p,x,5,x,305)
-                    segment(&p,5,x,305,x)
-                }
-            }.stroke(dim.opacity(0.13))
-            ForEach(0..<4,id: \.self) { i in
-                if show[3-i] {
-                    line(3-i).stroke(colors[3-i].opacity(i == 0 ? 0.45:1),lineWidth:i == 3 ? 3:1.3)
-                }
-            }
-            ForEach(0..<4,id: \.self) { i in
-                let pt = point(Double(i)*Double.pi/0.48,1)
-                Circle().stroke(.white,lineWidth:2).frame(width:10,height:10).position(x:pt.x,y:pt.y)
-            }
-            RoundedRectangle(cornerRadius:6).fill(amber.opacity(0.35)).frame(width:42,height:36).position(x:130,y:160)
-            let pt = point(t,0)
-            Image(systemName:"location.fill").font(.title).foregroundStyle(ice).rotationEffect(.degrees(t*0.24*180/Double.pi+135)).position(x:pt.x,y:pt.y)
-        }.frame(width:310,height:310).background(panel).clipShape(RoundedRectangle(cornerRadius:20))
-        mono("○ WAYPOINT     ■ OBSTACLE",12,dim)
-        ForEach(0..<4,id: \.self) { i in
-            Button { show[i].toggle() } label:{
-                HStack {
-                    Circle().fill(colors[i]).frame(width:9,height:9)
-                    Text(labels[i])
-                    Spacer()
-                    mono(show[i] ? "ON":"OFF",13,show[i] ? ice:dim)
-                }.padding().background(panel).clipShape(RoundedRectangle(cornerRadius:14))
             }
         }
     }
