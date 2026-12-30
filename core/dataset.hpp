@@ -98,6 +98,13 @@ const SignalInfo& info(Signal s);
 
 struct Curve { std::vector<double> t, v; };
 
+// Predicted position spread at one step of the horizon. The axes are half as long as the marker.
+struct Ellipsoid {
+  Vec3 centre;               // m, NED
+  std::array<Vec3, 3> axes;  // m, NED
+  bool steered = false;      // with the covariance-steering feedback, or without it
+};
+
 struct Vehicle {
   Series<Odometry> odometry;
   Series<Attitude> attitude;
@@ -105,7 +112,10 @@ struct Vehicle {
   Series<Line> referencePath;         // reference preview over the controller horizon
   Series<Line> prediction;
   Series<std::vector<Line>> samples;
+  Series<std::vector<Ellipsoid>> covariance;
   Series<Vec3> force;                 // N, NED
+  Series<Vec3> wind;                  // true wind velocity from a simulator, m/s, NED
+  Series<Vec3> trueForce;             // the real one from a simulator, to check the estimate, N, NED
   Series<Command> command;            // body-rate setpoints
   bool commandsAreSampled = false;    // MAVLink streams setpoints at its own rate
   Series<char> accelerationCommand;   // arrival times, for controllers that command acceleration
@@ -126,7 +136,7 @@ struct Vehicle {
   bool has(Signal s) const;                // whether this vehicle ever reported it
   double value(Signal s, double t) const;  // NaN when there is no recent data
   Curve curve(Signal s, double from, double to) const;
-  Curve setpointCurve(Signal s, double from, double to) const;  // only body rates have one
+  Curve setpointCurve(Signal s, double from, double to) const;  // body rates, and the true force for the HOSM force
   void trim(double before);
   bool flying() const { return !odometry.empty() || !attitude.empty(); }
   double start() const;

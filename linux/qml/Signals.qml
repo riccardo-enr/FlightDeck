@@ -106,14 +106,17 @@ Rectangle {
                 required property int modelData
                 readonly property var info: Session.signalNames[modelData]
                 property real shown: Session.valueAt(modelData)
+                property real truth: Session.trueValueAt(modelData)
+                function refresh() { shown = Session.valueAt(modelData); truth = Session.trueValueAt(modelData) }
                 spacing: 0
                 Connections {
                     target: Session
-                    function onFrameChanged() { plot.shown = Session.valueAt(plot.modelData) }
-                    function onHoverChanged() { plot.shown = Session.valueAt(plot.modelData) }
+                    function onFrameChanged() { plot.refresh() }
+                    function onHoverChanged() { plot.refresh() }
                 }
                 RowLayout {
                     Text { text: plot.info.name; color: Theme.text; font.pixelSize: 12; Layout.fillWidth: true }
+                    Mono { visible: !isNaN(plot.truth); text: "true " + Theme.fixed(plot.truth, 1) + " " + plot.info.unit; color: Theme.warm; Layout.rightMargin: 12 }
                     Mono { text: Theme.fixed(plot.shown, 1) + " " + plot.info.unit; color: isNaN(Session.hover) ? Theme.accent : Theme.muted }
                 }
                 PlotItem {

@@ -93,3 +93,19 @@ class MapInstances : public QQuick3DInstancing {
   void refresh();
   std::pair<const void*, double> shown_{nullptr, 0};  // the run, and the time of its map
 };
+
+// The predicted spread along the horizon of the selected vehicle, as ellipsoids.
+class CovarianceInstances : public QQuick3DInstancing {
+  Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(bool steered MEMBER steered_)
+
+ public:
+  CovarianceInstances();
+
+ protected:
+  QByteArray getInstanceBuffer(int* count) override;
+
+ private:
+  bool steered_ = false;
+};

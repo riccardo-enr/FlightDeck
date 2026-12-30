@@ -10,9 +10,9 @@ namespace fd {
 enum class Role {
   Odometry, Rates, Acceleration, Status, Battery, Gps, Estimator, Timesync,
   Reference, ReferencePath, Prediction, Samples, SolverTime, Force, Obstacles, Waypoints,
-  Map, Coverage
+  Map, Coverage, TrueForce, Covariance, Wind
 };
-constexpr int kRoleCount = 18;
+constexpr int kRoleCount = 21;
 
 struct TopicSpec {
   std::string key;   // name in the config file

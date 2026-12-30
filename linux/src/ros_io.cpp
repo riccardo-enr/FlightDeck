@@ -9,6 +9,7 @@
 #include <thread>
 #include <utility>
 
+#include <geometry_msgs/msg/vector3.hpp>
 #include <geometry_msgs/msg/vector3_stamped.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <px4_msgs/msg/battery_status.hpp>
@@ -92,6 +93,19 @@ std::vector<Line> decodeSamples(const RosMessage& message) {
     }
   }
   return lines;
+}
+
+std::vector<Ellipsoid> decodeCovariance(const RosMessage& message) {
+  std::vector<Ellipsoid> list;
+  for (const Marker& m : decode<visualization_msgs::msg::MarkerArray>(message).markers) {
+    if (m.action != Marker::ADD || m.type != Marker::SPHERE) continue;
+    const Vec3 c = place(m, 0, 0, 0);
+    list.push_back({c,
+                    {place(m, m.scale.x / 2, 0, 0) - c, place(m, 0, m.scale.y / 2, 0) - c,
+                     place(m, 0, 0, m.scale.z / 2) - c},
+                    m.ns.find("steered") != std::string::npos});
+  }
+  return list;
 }
 
 void applyObstacles(const RosMessage& message, Dataset& data) {
@@ -220,10 +234,18 @@ void applyUnchecked(const RosMessage& m, Dataset& data) {
       if (v.samples.empty() || m.t - v.samples.t.back() >= 0.09)
         v.samples.add(m.t, decodeSamples(m));
       break;
+    case Role::Covariance: v.covariance.add(m.t, decodeCovariance(m), 0.04); break;
     case Role::SolverTime: v.solverMs.add(m.t, float(decode<std_msgs::msg::Float64>(m).data)); break;
     case Role::Force: {
       const auto f = decode<geometry_msgs::msg::Vector3Stamped>(m).vector;
       v.force.add(m.t, vec(f.x, f.y, f.z));
+      break;
+    }
+    // Bridged from Gazebo, which works in ENU. The messages have no frame to say so.
+    case Role::TrueForce:
+    case Role::Wind: {
+      const auto f = decode<geometry_msgs::msg::Vector3>(m);
+      (m.topic.role == Role::Wind ? v.wind : v.trueForce).add(m.t, toNed(vec(f.x, f.y, f.z), false), 0.009);
       break;
     }
     default: break;

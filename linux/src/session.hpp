@@ -125,6 +125,7 @@ class Session : public QObject {
   Q_INVOKABLE void exportSegment(const QUrl& file);
   Q_INVOKABLE void setSegment(double from, double to);
   Q_INVOKABLE double valueAt(int signal) const;  // at the pointer, or else at the cursor
+  Q_INVOKABLE double trueValueAt(int signal) const;  // the simulator's, NaN for all but the HOSM force
   Q_INVOKABLE QStringList vehiclesOf(int run) const;
   Q_INVOKABLE void compare(int runA, int vehicleA, int runB, int vehicleB);
   Q_INVOKABLE void clearComparison();

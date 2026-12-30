@@ -91,6 +91,7 @@ void PlotItem::paint(QPainter* p) {
       other = v->setpointCurve(fd::Signal(signal_), from, from + span);
     }
   }
+  const bool isForce = signal_ >= int(fd::Signal::ForceX) && signal_ <= int(fd::Signal::ForceZ);
   double low = std::numeric_limits<double>::infinity(), high = -low;
   for (const auto* c : {&main, &other})
     for (double v : c->v)
@@ -136,7 +137,7 @@ void PlotItem::paint(QPainter* p) {
   p->save();
   p->setClipRect(r.adjusted(0, -2, 0, 2));
   drawCurve(p, other, from, span, r, low, high,
-            signal_ < 0 ? QPen(kAmber, 1.6) : QPen(QColor(255, 255, 255, 130), 1, Qt::DashLine));
+            signal_ < 0 || isForce ? QPen(kAmber, 1.6) : QPen(QColor(255, 255, 255, 130), 1, Qt::DashLine));
   drawCurve(p, main, from, span, r, low, high, QPen(kIce, 1.6));
   p->restore();
   if (signal_ >= 0 && s.current()) {
@@ -367,6 +368,32 @@ QByteArray MapInstances::getInstanceBuffer(int* count) {
       ++n;
     }
   }
+  if (count) *count = n;
+  return buffer;
+}
+
+CovarianceInstances::CovarianceInstances() {
+  connect(session(), &Session::frameChanged, this, [this] { markDirty(); });
+}
+
+QByteArray CovarianceInstances::getInstanceBuffer(int* count) {
+  QByteArray buffer;
+  int n = 0;
+  const fd::Vehicle* v = session()->current();
+  if (const auto* all = v ? v->covariance.at(session()->cursor(), 0.5) : nullptr)
+    for (const fd::Ellipsoid& e : *all) {
+      if (e.steered != steered_) continue;
+      const QVector3D at = toScene(e.centre + session()->offset(session()->vehicle()));
+      // The built-in sphere has a radius of 50 units.
+      const QVector3D a = toScene(e.axes[0]) / 50, b = toScene(e.axes[1]) / 50, c = toScene(e.axes[2]) / 50;
+      InstanceTableEntry entry{};
+      entry.row0 = {a.x(), b.x(), c.x(), at.x()};
+      entry.row1 = {a.y(), b.y(), c.y(), at.y()};
+      entry.row2 = {a.z(), b.z(), c.z(), at.z()};
+      entry.color = {1, 1, 1, 1};
+      buffer.append(reinterpret_cast<const char*>(&entry), sizeof entry);
+      ++n;
+    }
   if (count) *count = n;
   return buffer;
 }

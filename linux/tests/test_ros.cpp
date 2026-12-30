@@ -8,9 +8,11 @@
 #include <filesystem>
 #include <thread>
 
+#include <geometry_msgs/msg/vector3.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp/serialization.hpp>
 #include <sensor_msgs/point_cloud2_iterator.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
 
 #include "analysis.hpp"
 #include "check.hpp"
@@ -42,8 +44,41 @@ void testMap() {
   CHECK(!send(cloud, data));
 }
 
+// Gazebo's wind force is ENU, the HOSM estimate it is drawn over is NED.
+void testTrueForce() {
+  geometry_msgs::msg::Vector3 enu;
+  enu.x = 1, enu.y = 2, enu.z = 3;
+  auto bytes = std::make_shared<rclcpp::SerializedMessage>();
+  rclcpp::Serialization<geometry_msgs::msg::Vector3>().serialize_message(&enu, bytes.get());
+  Dataset data;
+  CHECK(apply({{Role::TrueForce, "", 0}, 1.0, bytes}, data) && apply({{Role::Wind, "", 0}, 1.0, bytes}, data));
+  const Vehicle& v = data.vehicles.at("");
+  CHECK(v.wind.v.at(0).x == 2 && v.wind.v[0].y == 1 && v.wind.v[0].z == -3);
+  const auto at = [&](Signal s) { return v.setpointCurve(s, 0, 2).v.at(0); };
+  CHECK(near(at(Signal::ForceX), 2, 1e-6) && near(at(Signal::ForceY), 1, 1e-6) && near(at(Signal::ForceZ), -3, 1e-6));
+}
+
+// An ENU ellipsoid turned 90 degrees about up keeps its long axis where it points, in NED.
+void testCovariance() {
+  visualization_msgs::msg::MarkerArray array;
+  auto& m = array.markers.emplace_back();
+  m.header.frame_id = "map", m.ns = "cc_steered", m.type = m.SPHERE;
+  m.pose.position.x = 1, m.pose.position.y = 2, m.pose.position.z = 3;
+  m.pose.orientation.w = m.pose.orientation.z = std::sqrt(0.5);
+  m.scale.x = 4, m.scale.y = m.scale.z = 2;
+  auto bytes = std::make_shared<rclcpp::SerializedMessage>();
+  rclcpp::Serialization<visualization_msgs::msg::MarkerArray>().serialize_message(&array, bytes.get());
+  Dataset data;
+  CHECK(apply({{Role::Covariance, "", 0}, 1.0, bytes}, data));
+  const Ellipsoid e = data.vehicles.at("").covariance.v.at(0).at(0);
+  CHECK(e.steered && near(e.centre.x, 2, 1e-6) && near(e.centre.z, -3, 1e-6));
+  CHECK(near(e.axes[0].x, 2, 1e-5) && near(e.axes[0].y, 0, 1e-5));  // east turned to north
+}
+
 int main(int argc, char** argv) {
   testMap();
+  testCovariance();
+  testTrueForce();
   CHECK(argc == 2);
   const pid_t publisher = fork();
   if (publisher == 0) {

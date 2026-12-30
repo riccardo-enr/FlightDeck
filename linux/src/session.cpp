@@ -302,6 +302,12 @@ QVariantMap Session::telemetry() const {
     m["altitude"] = -o->position.z;
     m["speed"] = o->velocity.norm();
   }
+  if (const auto* w = v->wind.at(t); w && w->norm() > 0.05f) {
+    const double from = std::atan2(-w->y, -w->x) * fd::kRadToDeg;  // winds are named by where they come from
+    m["wind"] = w->norm();
+    m["windFrom"] = from < 0 ? from + 360 : from;
+    m["windTurn"] = QQuaternion::rotationTo({0, 1, 0}, toScene(*w));  // turns an upright arrow downwind
+  }
   if (const auto* s = v->status.at(t, 5)) {
     m["mode"] = QString::fromStdString(s->mode);
     m["armed"] = s->armed;
@@ -382,6 +388,14 @@ double Session::valueAt(int signal) const {
              ? v->value(fd::Signal(signal), std::isnan(hover_) ? cursor_ : hover_) : fd::kNaN;
 }
 
+double Session::trueValueAt(int signal) const {
+  const fd::Vehicle* v = current();
+  const int axis = signal - int(fd::Signal::ForceX);
+  if (!v || axis < 0 || axis > 2) return fd::kNaN;
+  const auto* f = v->trueForce.at(std::isnan(hover_) ? cursor_ : hover_);
+  return f ? (axis == 0 ? f->x : axis == 1 ? f->y : f->z) : fd::kNaN;
+}
+
 QVariantList Session::available() const {
   QVariantList list;
   if (const fd::Vehicle* v = current())
@@ -398,6 +412,7 @@ QVariantList Session::layers() const {
     if (!v->prediction.empty()) list << 2;
     if (!v->samples.empty()) list << 3;
     if (!data().map.empty()) list << 4;
+    if (!v->covariance.empty()) list << 5 << 6;
   }
   return list;
 }

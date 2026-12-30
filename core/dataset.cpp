@@ -173,6 +173,8 @@ Curve Vehicle::curve(Signal s, double from, double to) const {
 }
 
 Curve Vehicle::setpointCurve(Signal s, double from, double to) const {
+  if (const int i = int(s) - int(Signal::ForceX); i >= 0 && i < 3)
+    return collect(trueForce, from, to, [i](double, Vec3 f) { return axis(f, i); });
   if (!isRate(s)) return {};
   return collect(command, from, to, [s](double, const Command& c) {
     return axis(c.rates, rateAxis(s)) * kRadToDeg;
@@ -181,7 +183,8 @@ Curve Vehicle::setpointCurve(Signal s, double from, double to) const {
 
 void Vehicle::trim(double before) {
   odometry.trim(before); attitude.trim(before); reference.trim(before); referencePath.trim(before);
-  prediction.trim(before); samples.trim(before); force.trim(before); command.trim(before);
+  prediction.trim(before); samples.trim(before); covariance.trim(before); force.trim(before);
+  trueForce.trim(before); wind.trim(before); command.trim(before);
   accelerationCommand.trim(before); solverMs.trim(before); battery.trim(before);
   status.trim(before); gps.trim(before); estimatorOk.trim(before); roundTripMs.trim(before);
   packetLoss.trim(before);

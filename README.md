@@ -150,10 +150,17 @@ namespace such as `/px4_1`, and PX4 version suffixes such as `_v4` are handled.
 | **Waypoints**                                  | `/waypoints`                                                                                                     | `nav_msgs/Path`                                                  |
 | **Explored map**                               | none, set `map`                                                                                                  | `sensor_msgs/PointCloud2` of occupied cell centres               |
 | **Explored volume**, %                         | none, set `coverage`                                                                                             | `std_msgs/Float32`                                               |
+| **True force**, ENU, N                         | none, set `true_force`                                                                                           | `geometry_msgs/Vector3`                                          |
+| **True wind**, ENU, m/s                        | none, set `wind`                                                                                                 | `geometry_msgs/Vector3`                                          |
+| Predicted spread, with and without steering    | `/position_mppi/cc_viz`                                                                                          | `visualization_msgs/MarkerArray` of `SPHERE`                     |
 
 The other defaults match PX4 and
 [uavlib-ros2](https://github.com/riccardo-enr/uavlib-ros2). uavlib-ros2 does not
 publish the topics in bold yet, so those views stay empty until a node does.
+
+The true force and wind are for simulations. Bridge them from Gazebo with
+`ros_gz_bridge`. FlightDeck draws the force in amber over the HOSM force, to
+check the estimate, and the wind as an arrow above the vehicle.
 
 Paths and markers with an empty `frame_id`, or one containing `ned`, are read as
 NED. Any other frame is read as ENU.

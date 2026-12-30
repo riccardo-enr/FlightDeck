@@ -7,13 +7,16 @@ Rectangle {
     id: root
     property bool topView: false
     property bool follow: false
-    property var shown: [true, true, true, true, true]
+    property var shown: [true, true, true, true, true, true, true]
     readonly property var t: Session.telemetry
     readonly property var layers: [
         { name: "Actual", color: Theme.accent }, { name: "Reference", color: "#ffffff" },
         { name: "Prediction", color: Theme.warm }, { name: "MPPI samples", color: Theme.violet },
-        { name: "Map found", color: "#6fa8c9" }]
+        { name: "Map found", color: "#6fa8c9" },
+        { name: "Spread, unsteered", color: "#ff5c5c" }, { name: "Spread, steered", color: Theme.good }]
     readonly property bool mapped: Session.layers.includes(4) && shown[4]
+    readonly property color windColor: "#ff7ad9"
+    readonly property bool windy: t.wind !== undefined
     property real yaw: 35
     property real tilt: -32
     readonly property real home: Session.task === "exploration" ? 10 : 17 // rooms are small
@@ -96,6 +99,36 @@ Rectangle {
             source: "#Cube"
             instancing: MapInstances {}
             materials: DefaultMaterial {}
+        }
+        // The wind at the drone: points downwind, 0.3 m long for each m/s.
+        Node {
+            id: wind
+            readonly property var pose: root.t.wind === undefined ? undefined : Session.pose(Session.vehicle)
+            readonly property real size: 0.3 * (root.t.wind ?? 0)
+            visible: pose?.valid ?? false
+            position: visible ? pose.position.plus(Qt.vector3d(0, 1, 0)) : Qt.vector3d(0, 0, 0)
+            rotation: root.t.windTurn ?? Qt.quaternion(1, 0, 0, 0)
+            Model {
+                source: "#Cylinder"; scale: Qt.vector3d(0.0006, wind.size / 100, 0.0006)
+                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: root.windColor }
+            }
+            Model {
+                source: "#Cone"; y: wind.size / 2; scale: Qt.vector3d(0.0022, 0.0035, 0.0022)
+                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: root.windColor }
+            }
+        }
+        // Steered first: it lies inside the other, which would otherwise hide it.
+        Repeater3D {
+            model: [6, 5]
+            Model {
+                id: spread
+                required property int modelData
+                visible: Session.layers.includes(modelData) && root.shown[modelData]
+                source: "#Sphere"
+                instancing: CovarianceInstances { steered: spread.modelData === 6 }
+                opacity: modelData === 6 ? 0.6 : 0.2
+                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: root.layers[spread.modelData].color }
+            }
         }
         Repeater3D {
             model: Session.waypoints
@@ -241,13 +274,14 @@ Rectangle {
             Repeater {
                 model: [["Altitude", "altitude", 2, " m"], ["Speed", "speed", 2, " m/s"], ["Heading", "heading", 0, "°"],
                         ["Roll", "roll", 1, "°"], ["Pitch", "pitch", 1, "°"]]
+                    .concat(root.windy ? [["Wind", "wind", 1, " m/s"], ["Wind from", "windFrom", 0, "°"]] : [])
                 Column {
                     required property var modelData
                     readonly property var value: root.t[modelData[1]]
                     width: 84
-                    Text { text: modelData[0]; color: Theme.muted; font.pixelSize: 12 }
+                    Text { text: modelData[0]; color: modelData[1] === "wind" ? root.windColor : Theme.muted; font.pixelSize: 12 }
                     Mono {
-                        text: value === undefined ? "–" : Theme.fixed(modelData[1] === "heading" ? Math.round(value) % 360 : value, modelData[2]) + modelData[3]
+                        text: value === undefined ? "–" : Theme.fixed(modelData[2] === 0 ? Math.round(value) % 360 : value, modelData[2]) + modelData[3]
                         font.pixelSize: 17
                     }
                 }
