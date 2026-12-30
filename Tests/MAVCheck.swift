@@ -18,7 +18,7 @@ func checkMAV() -> String {
         state.receive(packet,system:1,at:1)
         guard state.version == version, state.battery == 76, state.mode == "Armed · Offboard",
               state.gps == "3D · 17 sats", state.position?.groundSpeed == 5,
-              state.position?.relativeAltitude == 18.5, let a = state.attitude,
+              state.position?.altitude == 18.5, let a = state.attitude,
               abs(a.roll-12.605) < 0.01, abs(a.pitch-4.01) < 0.01,
               abs(a.heading-270.05) < 0.01 else { return "MAVLink v\(version)" }
         state.expire(at:4)

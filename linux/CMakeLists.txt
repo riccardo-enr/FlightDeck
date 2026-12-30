@@ -14,11 +14,12 @@ find_package(Threads REQUIRED)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Quick3D)
 qt_standard_project_setup()
 
-# Telemetry, analysis and MAVLink. Free of Qt and ROS.
+# ../core is shared with the iPhone app. Nothing in this library uses Qt or ROS.
+set(core ${CMAKE_CURRENT_SOURCE_DIR}/../core)
 add_library(flightdeck_core STATIC
-  src/dataset.cpp src/analysis.cpp src/topics.cpp src/demo.cpp src/mavlink.cpp
-  src/ulog.cpp)
-target_include_directories(flightdeck_core PUBLIC src)
+  ${core}/dataset.cpp ${core}/analysis.cpp ${core}/mavlink.cpp ${core}/ulog.cpp ${core}/flightdeck.cpp
+  src/topics.cpp src/demo.cpp src/listener.cpp)
+target_include_directories(flightdeck_core PUBLIC ${core} src)
 target_link_libraries(flightdeck_core PUBLIC Threads::Threads)
 
 qt_add_executable(flightdeck src/main.cpp)

@@ -1,23 +1,15 @@
 #include "mavlink.hpp"
 
-#include <arpa/inet.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
-#include <cerrno>
-#include <chrono>
 #include <cstring>
+#include <fstream>
 #include <iterator>
-#include <stdexcept>
-#include <utility>
 
 namespace fd {
 
 namespace {
 enum Id : uint32_t {
   HEARTBEAT = 0, SYS_STATUS = 1, GPS_RAW_INT = 24, ATTITUDE = 30, ATTITUDE_QUATERNION = 31,
-  LOCAL_POSITION_NED = 32, ATTITUDE_TARGET = 83, POSITION_TARGET_LOCAL_NED = 85,
+  LOCAL_POSITION_NED = 32, GLOBAL_POSITION_INT = 33, ATTITUDE_TARGET = 83, POSITION_TARGET_LOCAL_NED = 85,
   ESTIMATOR_STATUS = 230, ODOMETRY = 331
 };
 
@@ -30,6 +22,7 @@ int crcExtra(uint32_t id) {
     case ATTITUDE: return 39;
     case ATTITUDE_QUATERNION: return 246;
     case LOCAL_POSITION_NED: return 185;
+    case GLOBAL_POSITION_INT: return 104;
     case ATTITUDE_TARGET: return 22;
     case POSITION_TARGET_LOCAL_NED: return 140;
     case ESTIMATOR_STATUS: return 163;
@@ -77,6 +70,14 @@ Vec3 rotate(const std::array<float, 4>& q, Vec3 v) {
   };
   const Vec3 t = cross(u, v) * 2;
   return v + t * q[0] + cross(u, t);
+}
+
+// Metres north and east of an origin. Good for the size of a test field.
+Vec3 fromGlobal(double lat, double lon, double originLat, double originLon) {
+  constexpr double kMetresPerDegree = 6371000 / kRadToDeg;
+  const double dLon = std::remainder(lon - originLon, 360);  // may cross the antimeridian
+  return {float((lat - originLat) * kMetresPerDegree),
+          float(dLon * kMetresPerDegree * std::cos(originLat / kRadToDeg)), 0};
 }
 
 std::string modeName(uint8_t autopilot, uint32_t custom) {
@@ -158,30 +159,45 @@ void MavDecoder::apply(const MavFrame& f, double t, Dataset& data) {
 
   switch (f.message) {
     case HEARTBEAT:
+      if (get<uint8_t>(f, 5) == 8 || get<uint8_t>(f, 4) == 6) break;  // not an autopilot
       v.status.add(t, {(get<uint8_t>(f, 6) & 128) != 0,
                        modeName(get<uint8_t>(f, 5), get<uint32_t>(f, 0))});
       break;
     case SYS_STATUS:
-      if (const int remaining = get<int8_t>(f, 30); remaining >= 0)
+      if (const int remaining = get<int8_t>(f, 30); remaining >= 0 && remaining <= 100)
         v.battery.add(t, float(remaining) / 100);
       break;
     case GPS_RAW_INT: {
       const int satellites = get<uint8_t>(f, 29);
-      v.gps.add(t, {get<uint8_t>(f, 28), satellites == 255 ? 0 : satellites});
+      v.gps.add(t, {get<uint8_t>(f, 28), satellites == 255 ? -1 : satellites});
       break;
     }
     case ATTITUDE:
-      v.attitude.add(stamp(s, get<uint32_t>(f, 0), t), {fromEuler(vec(f, 4)), vec(f, 16)});
+      if (vec(f, 4).finite())
+        v.attitude.add(stamp(s, get<uint32_t>(f, 0), t), {fromEuler(vec(f, 4)), vec(f, 16)});
       break;
     case ATTITUDE_QUATERNION:
       v.attitude.add(stamp(s, get<uint32_t>(f, 0), t), {quat(f, 4), vec(f, 20)});
       break;
     case LOCAL_POSITION_NED:
       if (const Vec3 p = vec(f, 4); p.finite()) {
+        if (!s.haveLocal && s.haveOrigin) v.odometry = {};  // had another origin
+        s.haveLocal = true;
         v.odometry.add(stamp(s, get<uint32_t>(f, 0), t), {p, vec(f, 16)});
         s.lastPosition = t;
       }
       break;
+    case GLOBAL_POSITION_INT: {
+      // Only for vehicles that send no local position. The first fix is the origin.
+      const double lat = get<int32_t>(f, 4) / 1e7, lon = get<int32_t>(f, 8) / 1e7;
+      if (s.haveLocal || std::abs(lat) > 90 || std::abs(lon) > 180) break;
+      if (!s.haveOrigin) s.originLat = lat, s.originLon = lon, s.haveOrigin = true;
+      Vec3 p = fromGlobal(lat, lon, s.originLat, s.originLon);
+      p.z = float(-get<int32_t>(f, 16) / 1000.0);  // above home
+      const auto speed = [&](size_t offset) { return float(get<int16_t>(f, offset)) / 100; };
+      v.odometry.add(stamp(s, get<uint32_t>(f, 0), t), {p, {speed(20), speed(22), speed(24)}});
+      break;
+    }
     case ATTITUDE_TARGET: {
       const int ignored = get<uint8_t>(f, 36);
       const Vec3 rates = ignored & 7 ? Vec3{NAN, NAN, NAN} : vec(f, 20);
@@ -206,7 +222,7 @@ void MavDecoder::apply(const MavFrame& f, double t, Dataset& data) {
       // Same estimate as LOCAL_POSITION_NED, so only used when that is not being streamed.
       const Vec3 p = vec(f, 8);
       const int frame = get<uint8_t>(f, 228), child = get<uint8_t>(f, 229);
-      if (t - s.lastPosition < 2 || frame != 1 || !p.finite()) break;
+      if (t - s.lastPosition < 2 || s.haveOrigin || frame != 1 || !p.finite()) break;
       const auto q = quat(f, 20);
       const bool body = child == 8 || child == 12;  // BODY_NED (old) or BODY_FRD
       v.odometry.add(t, {p, body ? rotate(q, vec(f, 36)) : vec(f, 36)});
@@ -216,75 +232,11 @@ void MavDecoder::apply(const MavFrame& f, double t, Dataset& data) {
   }
 }
 
-MavListener::MavListener(int port) {
-  socket_ = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_addr.s_addr = htonl(INADDR_ANY);
-  address.sin_port = htons(uint16_t(port));
-  if (socket_ < 0 || ::bind(socket_, reinterpret_cast<sockaddr*>(&address), sizeof address) < 0) {
-    const std::string reason = std::strerror(errno);
-    if (socket_ >= 0) ::close(socket_);
-    throw std::runtime_error("Could not listen on UDP port " + std::to_string(port) + ": " + reason);
-  }
-  thread_ = std::thread([this] { run(); });
-}
-
-MavListener::~MavListener() {
-  stop_ = true;
-  thread_.join();
-  ::close(socket_);
-}
-
-void MavListener::run() {
-  std::map<std::pair<uint32_t, uint16_t>, MavParser> parsers;  // one per sender
-  std::vector<uint8_t> bytes(65536);
-  while (!stop_) {
-    pollfd p{socket_, POLLIN, 0};
-    if (::poll(&p, 1, 100) <= 0) continue;
-    sockaddr_in from{};
-    socklen_t length = sizeof from;
-    const ssize_t n = ::recvfrom(socket_, bytes.data(), bytes.size(), 0,
-                                 reinterpret_cast<sockaddr*>(&from), &length);
-    if (n <= 0) continue;
-    const double t = now();
-    std::lock_guard lock(mutex_);
-    parsers[{from.sin_addr.s_addr, from.sin_port}].feed(bytes.data(), size_t(n), [&](MavFrame&& f) {
-      if (log_.is_open()) {
-        const uint64_t us = uint64_t(t * 1e6);
-        for (int shift = 56; shift >= 0; shift -= 8) log_.put(char(us >> shift));
-        log_.write(reinterpret_cast<const char*>(f.raw.data()), long(f.raw.size()));
-      }
-      queue_.push_back({t, std::move(f)});
-    });
-  }
-}
-
-std::vector<MavPacket> MavListener::drain() {
-  std::lock_guard lock(mutex_);
-  return std::exchange(queue_, {});
-}
-
-std::string MavListener::startRecording(const std::string& path) {
-  std::lock_guard lock(mutex_);
-  log_.open(path, std::ios::binary);
-  logPath_ = path;
-  return log_ ? "" : "Could not write " + path;
-}
-
-std::string MavListener::stopRecording() {
-  std::lock_guard lock(mutex_);
-  log_.close();
-  const bool ok = bool(log_);
-  log_.clear();
-  return ok ? "" : "Could not finish writing " + logPath_;
-}
-
 std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error) {
   std::ifstream in(path, std::ios::binary);
   if (!in) { error = "Could not open " + path; return {}; }
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
-  std::vector<MavPacket> packets;
+  std::vector<std::pair<double, MavFrame>> packets;
   size_t at = 0;
   while (at + 8 + 2 < bytes.size()) {
     uint64_t us = 0;
@@ -299,20 +251,20 @@ std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error) {
     bool good = false;
     MavParser().feed(p, total, [&](MavFrame&& f) {
       good = true;
-      packets.push_back({double(us) / 1e6, std::move(f)});
+      packets.emplace_back(double(us) / 1e6, std::move(f));
     });
     at += good ? 8 + total : 1;
   }
   // The checksum does not cover the log's own timestamps. Drop any far from the rest, because one
   // damaged value would stretch the flight over centuries.
   std::vector<double> times;
-  for (const MavPacket& p : packets) times.push_back(p.t);
+  for (const auto& [t, frame] : packets) times.push_back(t);
   const auto middle = times.begin() + long(times.size() / 2);
   std::nth_element(times.begin(), middle, times.end());
   auto data = std::make_shared<Dataset>();
   MavDecoder decoder;
-  for (const MavPacket& p : packets)
-    if (std::abs(p.t - *middle) < 86400) decoder.apply(p.frame, p.t, *data);
+  for (const auto& [t, frame] : packets)
+    if (std::abs(t - *middle) < 86400) decoder.apply(frame, t, *data);
   if (data->flying().empty()) { error = "No vehicle telemetry in " + path; return {}; }
   return data;
 }

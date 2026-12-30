@@ -2,7 +2,7 @@ import SwiftUI
 import Foundation
 
 struct BridgeView: View {
-    @State private var mav = false
+    @State private var tab = 0
     @Environment(\.dismiss) private var dismiss
     #if os(iOS)
     @StateObject private var link = BridgeLink()
@@ -21,10 +21,17 @@ struct BridgeView: View {
                         Button("Back to SIM") { dismiss() }.foregroundStyle(ice)
                     }
                     HStack(spacing:4) {
-                        source("ROS 2",false)
-                        source("MAVLink",true)
+                        source("ROS 2",0)
+                        source("MAVLink",1)
+                        #if os(iOS)
+                        source("Logs",2)
+                        #endif
                     }.padding(4).background(Color.black.opacity(0.35)).clipShape(RoundedRectangle(cornerRadius:14))
-                    if mav { MAVPanel() } else { foxglove }
+                    if tab == 0 { foxglove }
+                    else if tab == 1 { MAVPanel() }
+                    #if os(iOS)
+                    if tab == 2 { LogsPanel() }
+                    #endif
                 }.padding(20)
             }
         }.foregroundStyle(.white).preferredColorScheme(.dark)
@@ -33,16 +40,16 @@ struct BridgeView: View {
         #endif
     }
 
-    private func source(_ label: String, _ selected: Bool) -> some View {
+    private func source(_ label: String, _ index: Int) -> some View {
         Button {
             #if os(iOS)
-            if selected { link.stop() }
+            if index != 0 { link.stop() }
             #endif
-            mav = selected
+            tab = index
         } label: {
             Text(label).font(.headline).frame(maxWidth:.infinity).frame(height:42)
-                .foregroundStyle(mav == selected ? Color.black : dim)
-                .background(mav == selected ? ice : Color.clear)
+                .foregroundStyle(tab == index ? Color.black : dim)
+                .background(tab == index ? ice : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius:10))
         }.buttonStyle(.plain)
     }

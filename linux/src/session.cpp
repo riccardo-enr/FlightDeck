@@ -295,7 +295,8 @@ QVariantMap Session::telemetry() const {
   if (const auto* g = v->gps.at(t, 5)) {
     static const char* fixes[] = {"No fix", "No fix", "2D fix", "3D fix", "DGPS", "RTK float", "RTK fixed"};
     m["gpsOk"] = g->fix >= 3;
-    m["gps"] = QString("%1 · %2 sats").arg(g->fix >= 0 && g->fix < 7 ? fixes[g->fix] : "Fix").arg(g->satellites);
+    m["gps"] = (g->fix >= 0 && g->fix < 7 ? QString(fixes[g->fix]) : QString("Fix")) +
+               (g->satellites < 0 ? QString() : QString(" · %1 sats").arg(g->satellites));
   }
   if (const auto* e = v->estimatorOk.at(t, 5)) m["estimator"] = bool(*e);
   if (const auto* r = v->roundTripMs.at(t, 5)) m["link"] = QString("%1 ms round trip").arg(*r, 0, 'f', 1);

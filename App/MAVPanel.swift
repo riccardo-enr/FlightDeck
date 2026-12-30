@@ -6,11 +6,7 @@ struct MAVPanel: View {
     @AppStorage("mavPort") private var port = "14550"
     @AppStorage("mavSystem") private var system = "1"
     #else
-    private var example: MAVTelemetry {
-        var state = MAVTelemetry()
-        state.receive(mavFixture2,system:1,at:0)
-        return state
-    }
+    private let example = MAVTelemetry.sample
     #endif
 
     var body: some View {
@@ -68,7 +64,7 @@ struct MAVInstruments: View {
             VStack(spacing:14) {
                 row("Flight mode",state.mode)
                 row("Heading",state.attitude.map { num($0.heading)+"°" })
-                row("Relative altitude",state.position.map { num($0.relativeAltitude)+" m" })
+                row("Altitude",state.position.map { num($0.altitude)+" m" })
                 row("Ground speed",state.position.map { num($0.groundSpeed)+" m/s" })
                 row("Battery",state.battery.map { "\($0)%" },(state.battery ?? 100) <= 20)
                 row("GPS",state.gps)

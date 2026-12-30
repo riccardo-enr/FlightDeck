@@ -1,0 +1,3 @@
+module FlightDeckCore {
+  header "flightdeck.h"
+}

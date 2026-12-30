@@ -100,9 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Decoder checks
-        run: |
-          grep -A1 '^swiftc App' README.md | tee check.sh
-          bash -e check.sh
+        run: Tests/run.sh
       - name: Build the app
         run: |
           xcodebuild build -project FlightDeck.xcodeproj -target FlightDeck -configuration Debug \

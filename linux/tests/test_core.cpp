@@ -6,6 +6,7 @@
 #include "analysis.hpp"
 #include "check.hpp"
 #include "demo.hpp"
+#include "flightdeck.h"
 #include "mavlink.hpp"
 #include "topics.hpp"
 #include "ulog.hpp"
@@ -168,20 +169,85 @@ void damagedTimestamp(const std::string& path) {
   CHECK(d && d->end() - d->start() < 10);
 }
 
+MavFrame frame(uint32_t message, uint32_t bootMs) {
+  MavFrame f;
+  f.system = f.component = 1;
+  f.message = message;
+  std::memcpy(f.payload.data(), &bootMs, 4);
+  return f;
+}
+
 // The autopilot reboots after a dropout, and its clock starts again from zero.
 void autopilotRestart() {
   MavDecoder decoder;
   Dataset d;
   for (int i = 0; i < 400; ++i) {
-    MavFrame f;
-    f.system = f.component = 1;
-    f.message = 32;  // LOCAL_POSITION_NED
-    const uint32_t bootMs = uint32_t(i < 200 ? 90000 + i * 50 : 500 + (i - 200) * 50);
-    std::memcpy(f.payload.data(), &bootMs, 4);
-    decoder.apply(f, 1000 + i * 0.05 + (i < 200 ? 0 : 3), d);
+    decoder.apply(frame(32, uint32_t(i < 200 ? 90000 + i * 50 : 500 + (i - 200) * 50)), 1000 + i * 0.05 + (i < 200 ? 0 : 3), d);
   }
   CHECK(d.vehicles.at("MAV 1").odometry.size() == 400);
   CHECK(near(d.end() - d.start(), 22.95, 0.01));
+}
+
+// Latitude and longitude stand in for a local position until one arrives.
+void globalPosition() {
+  MavDecoder decoder;
+  Dataset d;
+  const auto global = [&](double lat, double lon, uint32_t bootMs) {
+    MavFrame f = frame(33, bootMs);
+    const int32_t fields[] = {int32_t(std::lround(lat * 1e7)), int32_t(std::lround(lon * 1e7)), 0, 7000};
+    const int16_t speed[] = {300, 400, -50};
+    std::memcpy(f.payload.data() + 4, fields, sizeof fields);
+    std::memcpy(f.payload.data() + 20, speed, sizeof speed);
+    decoder.apply(f, 100 + bootMs / 1000.0, d);
+  };
+  global(0, 179.99999, 0);
+  global(0.00001, -179.99999, 100);  // across the antimeridian
+  global(91, 0, 200);
+  const auto& odometry = d.vehicles.at("MAV 1").odometry;
+  CHECK(odometry.size() == 2);
+  const Odometry o = odometry.v.back();
+  CHECK(near(o.position.x, 1.112, 0.01) && near(o.position.y, 2.224, 0.01) && near(o.position.z, -7, 1e-6));
+  CHECK(near(o.velocity.x, 3, 1e-6) && near(o.velocity.y, 4, 1e-6) && near(o.velocity.z, -0.5, 1e-6));
+  decoder.apply(frame(32, 300), 100.3, d);  // LOCAL_POSITION_NED
+  global(0, 179, 400);
+  CHECK(odometry.size() == 1);
+}
+
+// The interface the iPhone app uses must give the same numbers.
+void cInterface(const std::string& dir) {
+  char error[200] = "";
+  CHECK(!fd_run_open("/dev/null", error, sizeof error) && *error);
+  fd_run* tlog = fd_run_open((dir + "/mavlink.tlog").c_str(), error, sizeof error);
+  CHECK(tlog && fd_run_vehicles(tlog) == 2 && std::string(fd_run_vehicle(tlog, 1)) == "MAV 2");
+  fd_run_free(tlog);
+
+  fd_run* run = fd_run_open((dir + "/flight.ulg").c_str(), error, sizeof error);
+  CHECK(run);
+  const double from = fd_run_start(run), to = fd_run_end(run);
+  std::string reason;
+  const auto direct = loadUlog(dir + "/flight.ulg", reason);
+  const Stats stats = segmentStats(direct->vehicles.at(""), from, to);
+  CHECK(fd_run_stats(run, from, to).rmse == stats.rmse && stats.rmse > 1);
+  fd_state state{};
+  CHECK(fd_run_state(run, 14.95, &state) & FD_POSITION);
+  CHECK(near(state.east, 1.99, 1e-5) && near(state.yaw, 90, 0.01) && std::string(state.mode) == "OFFBOARD");
+  CHECK(fd_run_has(run, 0) && !fd_run_has(run, 8));
+
+  double t[64], value[64], low = 1e9, high = -1e9, keptLow = 1e9, keptHigh = -1e9;
+  for (double v : direct->vehicles.at("").curve(Signal::RollRate, from, to).v) low = std::min(low, v), high = std::max(high, v);
+  const size_t n = fd_run_curve(run, int(Signal::RollRate), from, to, t, value, 64);
+  CHECK(n > 8 && n <= 64);
+  for (size_t i = 0; i < n; ++i) {
+    CHECK(!i || t[i] > t[i - 1]);
+    keptLow = std::min(keptLow, value[i]), keptHigh = std::max(keptHigh, value[i]);
+  }
+  CHECK(keptLow == low && keptHigh == high);
+  float path[30];
+  CHECK(fd_run_path(run, false, from, to, path, 10) == 10 && near(path[28], 1.99, 1e-5));
+  double offset = 1, residual = 1;
+  CHECK(!fd_run_match(run, to - 3, to, run, &offset, &residual) && near(residual, 0, 0.02));
+  CHECK(fd_run_match(run, from, from, run, &offset, &residual));
+  fd_run_free(run);
 }
 
 void damagedFrames(const std::string& path) {
@@ -253,5 +319,7 @@ int main(int argc, char** argv) {
   ulog(std::string(argv[1]) + "/flight.ulg");
   lemniscate();
   autopilotRestart();
+  globalPosition();
+  cInterface(argv[1]);
   std::puts("ok");
 }

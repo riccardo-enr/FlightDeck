@@ -1,9 +1,8 @@
 func checkTrail() -> String {
     var trail = Trail()
-    trail.global(latitude:0,longitude:179.99999,altitude:5,at:0)
-    trail.global(latitude:0.00001,longitude:-179.99999,altitude:7,at:1)
-    guard let last = trail.points.last, abs(last.x-2.224) < 0.01,
-          abs(last.z+1.112) < 0.01, last.y == 7 else { return "Axes" }
+    trail.record(Point3(north:0,east:0,down:-5),at:0)
+    trail.record(Point3(north:1,east:2,down:-7),at:1)
+    guard let last = trail.points.last, last.x == 2, last.z == -1, last.y == 7 else { return "Axes" }
     for i in 2...205 { trail.record(Point3(0,0,Double(i)),at:Double(i)) }
     guard trail.points.count == 180 else { return "History" }
     let scene = FlightScene.measured(trail,heading:0,pitch:0,roll:0)

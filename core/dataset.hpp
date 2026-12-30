@@ -42,7 +42,7 @@ Euler toEuler(const std::array<float, 4>& q);
 struct Command { Vec3 rates; float thrust = 0; };  // rad/s, normalised 0..1
 struct Status { bool armed = false; std::string mode; };
 std::string px4ModeName(int navState);
-struct Gps { int fix = 0, satellites = 0; };
+struct Gps { int fix = 0, satellites = 0; };  // satellites is -1 when unknown
 
 struct Obstacle {
   enum Shape { Box, Sphere, Cylinder } shape = Box;

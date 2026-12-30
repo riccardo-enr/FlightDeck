@@ -4,12 +4,12 @@ import Foundation
 struct Point3 {
     let x,y,z: Double
     init(_ x: Double,_ y: Double,_ z: Double) { self.x=x; self.y=y; self.z=z }
+    init(north: Double, east: Double, down: Double) { self.init(east,-down,-north) }
     static let zero = Point3(0,0,0)
 }
 
 struct Trail {
     private(set) var points = [Point3]()
-    private var origin: (Double,Double)?
     private var lastTime: Double?
 
     mutating func record(_ point: Point3, at time: Double) {
@@ -18,18 +18,6 @@ struct Trail {
         lastTime = time
         points.append(point)
         if points.count > 180 { points.removeFirst() }
-    }
-
-    mutating func global(latitude: Double, longitude: Double, altitude: Double, at time: Double) {
-        guard abs(latitude) <= 90, abs(longitude) <= 180, altitude.isFinite else { return }
-        let start = origin ?? (latitude,longitude)
-        origin = start
-        let metres = 6371000.0 * Double.pi / 180
-        var delta = longitude-start.1
-        if delta > 180 { delta -= 360 }
-        if delta < -180 { delta += 360 }
-        let east = delta*metres*cos(start.0 * Double.pi / 180)
-        record(Point3(east,altitude,(start.0-latitude)*metres),at:time)
     }
 }
 
@@ -42,14 +30,21 @@ struct FlightScene {
     var metresPerUnit = 1.0
 
     static func measured(_ trail: Trail, heading: Double, pitch: Double, roll: Double) -> FlightScene {
-        let end = trail.points.last ?? .zero
+        measured(trail.points,reference:[],heading:heading,pitch:pitch,roll:roll)
+    }
+
+    // Centred on the last point and scaled to fit.
+    static func measured(_ points: [Point3], reference: [Point3], heading: Double, pitch: Double, roll: Double) -> FlightScene {
+        let end = points.last ?? .zero
         var radius = 4.0
-        for p in trail.points {
+        for p in points {
             radius = max(radius,abs(p.x-end.x),abs(p.z-end.z),abs(p.y-end.y)*2)
         }
         let scale = radius/8
-        let path = trail.points.map { Point3(($0.x-end.x)/scale,($0.y-end.y)/scale,($0.z-end.z)/scale) }
-        return FlightScene(layers:[[path]],drone:.zero,yaw:heading,pitch:pitch,roll:roll,metresPerUnit:scale)
+        func fit(_ p: Point3) -> Point3 { Point3((p.x-end.x)/scale,(p.y-end.y)/scale,(p.z-end.z)/scale) }
+        var layers = [[points.map(fit)]]
+        if !reference.isEmpty { layers.append([reference.map(fit)]) }
+        return FlightScene(layers:layers,drone:.zero,yaw:heading,pitch:pitch,roll:roll,metresPerUnit:scale)
     }
 
     static func simulatedPoint(_ s: Double, actual: Bool) -> Point3 {

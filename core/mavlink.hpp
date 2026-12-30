@@ -1,16 +1,12 @@
-// Read-only MAVLink input: UDP listener, .tlog recording and .tlog replay.
+// Read-only MAVLink decoding and .tlog replay.
 //
-// Decodes the handful of messages FlightDeck shows. Nothing is ever sent, not even a heartbeat.
+// Decodes the handful of messages FlightDeck shows. There is no code here to send any.
 #pragma once
 
-#include <atomic>
 #include <cstdint>
 #include <functional>
-#include <fstream>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "dataset.hpp"
@@ -42,33 +38,14 @@ class MavDecoder {
   struct System {
     bool haveClock = false;
     double clockOffset = 0, lastBoot = 0, lastPosition = -1e9;
+    bool haveLocal = false, haveOrigin = false;
+    double originLat = 0, originLon = 0;  // degrees; only for vehicles without a local position
     int sequence = -1;
     long received = 0, lost = 0;
     double lossSince = 0;
   };
   double stamp(System& s, uint32_t bootMs, double receivedAt);
   std::map<int, System> systems_;
-};
-
-struct MavPacket { double t; MavFrame frame; };
-
-class MavListener {
- public:
-  explicit MavListener(int port);  // throws std::runtime_error if the port is taken
-  ~MavListener();
-  std::vector<MavPacket> drain();
-  std::string startRecording(const std::string& path);  // "" on success
-  std::string stopRecording();
-
- private:
-  void run();
-  int socket_ = -1;
-  std::atomic<bool> stop_{false};
-  std::mutex mutex_;
-  std::vector<MavPacket> queue_;
-  std::ofstream log_;
-  std::string logPath_;
-  std::thread thread_;
 };
 
 std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error);
