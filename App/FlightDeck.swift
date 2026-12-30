@@ -109,7 +109,7 @@ struct Deck:View {
                 if simulating && !paused && !showSources { t += 0.1 }
             }
         }
-        #if os(iOS) && DEBUG && targetEnvironment(simulator)
+        #if os(iOS) && targetEnvironment(simulator)
         .task { await openForScreenshots() }
         #endif
     }
@@ -231,10 +231,14 @@ struct Deck:View {
         }
     }
 
-    #if DEBUG && targetEnvironment(simulator)
+    #if targetEnvironment(simulator)
     // Lets Tests/screenshots.sh reach every screen without touching it.
     private func openForScreenshots() async {
         let env = ProcessInfo.processInfo.environment
+        defer {
+            let opened = FileManager.default.temporaryDirectory.appendingPathComponent("screen-opened")
+            try? Data().write(to:opened) // the script checks for this
+        }
         tab = Int(env["FLIGHTDECK_TAB"] ?? "") ?? 0
         showSources = env["FLIGHTDECK_SOURCES"] != nil
         if let port = env["FLIGHTDECK_MAVLINK"] {
