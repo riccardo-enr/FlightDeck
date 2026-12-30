@@ -1,75 +1,86 @@
 import SwiftUI
 import Foundation
 
-let pathColors = [ice,Color.white,amber,Color(red:0.72,green:0.49,blue:1)]
-struct Track: View {
-    let t: Double
-    var body: some View { FlightViewer(scene:FlightScene.simulation(t),live:false) }
-}
+let pathColors = [ice,Color.white,amber,violet]
 
 struct FlightViewer: View {
     let scene: FlightScene
-    let live: Bool
+    var readout: Readout? = nil
     @State private var angle = -0.46
     @State private var top = false
     @State private var zoom = 1.0
     @State private var shown = [true,true,true,true]
-    private let names = ["Actual","Reference","NMPC prediction","MPPI samples"]
+    #if os(iOS)
+    @State private var dragged = 0.0
+    @State private var pinched = 1.0
+    #endif
+    private let names = ["Actual","Reference","Prediction","MPPI samples"]
+
     var body: some View {
-        VStack(spacing:12) {
-            HStack {
-                Text(live ? "Position trail" : "Trajectory").font(.title2.bold())
-                Spacer()
-                mono(live ? "MEASURED" : "SIM  /  3D",12,ice)
-            }
-            ZStack {
-                #if os(iOS)
-                RealityFlight(scene:scene,angle:angle,top:top,zoom:zoom,shown:shown)
-                #else
-                ProjectedFlight(scene:scene,angle:angle,top:top,zoom:zoom,shown:shown)
-                #endif
-                VStack {
-                    HStack {
-                        mono(top ? "TOP" : "ORBIT",11,dim)
-                        Spacer()
-                        mono(num(2*scene.metresPerUnit)+" m / grid",11,dim)
-                    }
+        ZStack {
+            canvas
+            VStack {
+                HStack(alignment:.top) {
+                    legend
                     Spacer()
-                    HStack {
-                        mono(live ? "CENTRED ON VEHICLE" : "4 WAYPOINTS",10,dim)
-                        Spacer()
-                        if !live { mono("2 OBSTACLES",10,amber) }
-                    }
-                }.padding(13).allowsHitTesting(false)
-            }.frame(width:320,height:320).background(panel).clipShape(RoundedRectangle(cornerRadius:20))
-            HStack(spacing:6) {
-                control("↶") { angle -= Double.pi/6 }
-                control(top ? "Orbit":"Top") { top.toggle() }
-                control("↷") { angle += Double.pi/6 }
-                control("−") { zoom = max(0.7,zoom-0.2) }
-                control("+") { zoom = min(2,zoom+0.2) }
-                control("Reset") { angle = -0.46; top = false; zoom = 1 }
-            }
-            if !live {
-                ForEach(0..<4,id: \.self) { i in
-                    Button { shown[i].toggle() } label:{
-                        HStack(spacing:12) {
-                            Capsule().fill(pathColors[i]).frame(width:20,height:3)
-                            Text(names[i]).font(.system(size:16,weight:.medium))
-                            Spacer()
-                            mono(shown[i] ? "ON":"OFF",12,shown[i] ? ice:dim)
-                        }.padding(.horizontal,16).frame(height:48).background(panel).clipShape(RoundedRectangle(cornerRadius:14))
-                    }
+                    controls
                 }
-            }
-        }.buttonStyle(.plain)
+                Spacer()
+                if let readout { Instruments(readout:readout) }
+            }.padding(12)
+        }.background(panel).clipShape(RoundedRectangle(cornerRadius:16)).buttonStyle(.plain)
     }
 
-    func control(_ label: String, _ action: @escaping () -> Void) -> some View {
+    @ViewBuilder private var canvas: some View {
+        #if os(iOS)
+        RealityFlight(scene:scene,angle:angle,top:top,zoom:zoom,shown:shown)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance:3).onChanged { v in
+                angle -= (Double(v.translation.width)-dragged)*0.01
+                dragged = Double(v.translation.width)
+            }.onEnded { _ in dragged = 0 })
+            .simultaneousGesture(MagnifyGesture().onChanged { v in
+                zoom = min(3,max(0.5,zoom*Double(v.magnification)/pinched))
+                pinched = Double(v.magnification)
+            }.onEnded { _ in pinched = 1 })
+            .accessibilityLabel("3D view of the flight. Drag to turn, pinch to zoom.")
+        #else
+        ProjectedFlight(scene:scene,angle:angle,top:top,zoom:zoom,shown:shown).frame(width:320,height:320)
+        #endif
+    }
+
+    private var legend: some View {
+        VStack(alignment:.leading,spacing:0) {
+            ForEach(0..<scene.layers.count,id: \.self) { i in
+                Button { shown[i].toggle() } label:{
+                    HStack(spacing:7) {
+                        Capsule().fill(pathColors[i]).frame(width:14,height:3)
+                        Text(names[i]).font(.system(size:13))
+                    }.opacity(shown[i] ? 1:0.4).frame(height:28).contentShape(Rectangle())
+                }.accessibilityLabel((shown[i] ? "Hide ":"Show ")+names[i])
+            }
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment:.trailing,spacing:6) {
+            HStack(spacing:4) {
+                #if !os(iOS)
+                control("↶") { angle -= Double.pi/6 }
+                control("↷") { angle += Double.pi/6 }
+                #endif
+                control(top ? "Orbit":"Top") { top.toggle() }
+                control("Reset") { angle = -0.46; top = false; zoom = 1 }
+            }
+            label(num(2*scene.metresPerUnit)+" m grid",11)
+        }
+    }
+
+    private func control(_ text: String, _ action: @escaping () -> Void) -> some View {
         Button(action:action) {
-            Text(label).font(.system(size:label.count == 1 ? 21:14,weight:.semibold))
-                .foregroundStyle(ice).frame(maxWidth:.infinity).frame(height:44)
-                .background(ice.opacity(0.1)).clipShape(RoundedRectangle(cornerRadius:12))
+            Text(text).font(.system(size:13)).foregroundStyle(dim)
+                .padding(.horizontal,10).frame(height:32).background(raised.opacity(0.8))
+                .clipShape(RoundedRectangle(cornerRadius:8))
         }
     }
 }

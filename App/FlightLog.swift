@@ -12,7 +12,7 @@ final class FlightLog: @unchecked Sendable {
     struct Moment {
         let time: Double
         let label: String
-        let notable: Bool
+        let kind: Int // FD_ERROR_PEAK and so on
     }
     struct Match {
         let offset, residual: Double
@@ -53,7 +53,7 @@ final class FlightLog: @unchecked Sendable {
             var time = 0.0
             var kind: Int32 = 0
             let label = String(cString:fd_run_event(run,i,&time,&kind))
-            return Moment(time:time,label:label,notable:Int(kind) != FD_MODE)
+            return Moment(time:time,label:label,kind:Int(kind))
         }
     }
 
@@ -74,32 +74,46 @@ final class FlightLog: @unchecked Sendable {
     }
 
     // The vehicle at a time, with the path that led there.
-    func scene(at time: Double, seconds: Double) -> FlightScene? {
+    func readout(at time: Double, seconds: Double = 20) -> Readout {
         var s = fd_state()
         let known = Int(fd_run_state(run,time,&s))
-        guard known & FD_ATTITUDE != 0, known & FD_POSITION != 0 else { return nil }
-        return FlightScene.measured(path(reference:false,from:time-seconds,to:time),
-                                    reference:path(reference:true,from:time-seconds,to:time),
-                                    heading:s.yaw,pitch:s.pitch,roll:s.roll)
+        var r = Readout()
+        if known & FD_STATUS != 0 {
+            r.status.append(.init(name:"Mode",value:String(cString:s.mode).capitalized+(s.armed ? "" : ", disarmed"),warn:!s.armed))
+        }
+        if known & FD_BATTERY != 0 {
+            r.status.append(.init(name:"Battery",value:"\(Int(s.battery.rounded()))%",warn:s.battery < 25))
+        }
+        if known & FD_GPS != 0 {
+            r.status.append(.init(name:"GPS",value:MAVTelemetry.gpsLabel(fix:Int(s.fix),satellites:Int(s.satellites)),warn:s.fix < 3))
+        }
+        if known & FD_ATTITUDE != 0 {
+            r.roll = s.roll
+            r.pitch = s.pitch
+            r.heading = s.yaw < 0 ? s.yaw+360 : s.yaw
+        }
+        if known & FD_POSITION != 0 {
+            r.altitude = -s.down
+            r.speed = sqrt(s.velNorth*s.velNorth+s.velEast*s.velEast+s.velDown*s.velDown)
+        }
+        if known & FD_ATTITUDE != 0, known & FD_POSITION != 0 {
+            r.scene = FlightScene.measured(path(reference:false,from:time-seconds,to:time),
+                                           reference:path(reference:true,from:time-seconds,to:time),
+                                           heading:s.yaw,pitch:s.pitch,roll:s.roll)
+        }
+        return r
     }
 
-    func readings(at time: Double) -> [(String,String)] {
-        var s = fd_state()
-        let known = Int(fd_run_state(run,time,&s))
-        func one(_ x: Double) -> String { String(format:"%.1f",x) }
-        var rows = [(String,String)]()
-        if known & FD_POSITION != 0 {
-            rows.append(("Altitude",one(-s.down)+" m"))
-            rows.append(("Ground speed",one(sqrt(s.velNorth*s.velNorth+s.velEast*s.velEast))+" m/s"))
+    // The whole flight at a glance: tracking error, or altitude when there is no reference.
+    func overview() -> [Sample] {
+        if hasReference { return curve(0,from:start,to:end) }
+        let first = start, length = end-first
+        return (0...200).compactMap { i in
+            var s = fd_state()
+            let time = first+length*Double(i)/200
+            guard Int(fd_run_state(run,time,&s)) & FD_POSITION != 0 else { return nil }
+            return Sample(time:time,value:-s.down)
         }
-        if known & FD_STATUS != 0 {
-            rows.append(("Flight mode",(s.armed ? "Armed" : "Disarmed")+" · "+String(cString:s.mode).capitalized))
-        }
-        if known & FD_BATTERY != 0 { rows.append(("Battery","\(Int(s.battery.rounded()))%")) }
-        if known & FD_GPS != 0 {
-            rows.append(("GPS",MAVTelemetry.gpsLabel(fix:Int(s.fix),satellites:Int(s.satellites))))
-        }
-        return rows
     }
 
     // PX4 does not log the reference that uavlib-ros2's figure-eight follows.

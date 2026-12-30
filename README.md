@@ -192,7 +192,7 @@ FlightDeck accepts unsigned MAVLink 1 and 2 common messages from autopilot compo
 | SYS_STATUS | Battery remaining |
 | GPS_RAW_INT | Fix type and visible satellites |
 
-Attitude and position expire after two seconds. Other messages expire after five seconds. The browser shows a fixed sample. Device reception still needs validation.
+Attitude and position expire after two seconds. Other messages expire after five seconds.  Device reception still needs validation.
 
 ### Flight logs
 
@@ -241,7 +241,7 @@ Tests/run.sh
 - The Linux app includes the C++ headers.
 - The iPhone app calls the C functions in `core/flightdeck.h`. Xcode compiles `core` as part of the app.
 - ROS 2 decoding is separate. Linux uses the ROS 2 libraries, and the iPhone reads Foxglove messages in Swift.
-- The browser preview has no C++, so it shows a fixed MAVLink sample and cannot open logs.
+- The browser preview has no C++, so it runs the simulation only.
 
 ### Roadmap
 

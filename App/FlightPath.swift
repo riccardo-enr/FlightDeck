@@ -21,6 +21,17 @@ struct Trail {
     }
 }
 
+// What the Flight screen shows, whatever the source.
+struct Readout {
+    struct Status {
+        let name, value: String
+        var warn = false
+    }
+    var status = [Status]()
+    var altitude, speed, heading, roll, pitch: Double?
+    var scene: FlightScene?
+}
+
 struct FlightScene {
     var layers: [[[Point3]]]
     let drone: Point3

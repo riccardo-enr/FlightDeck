@@ -29,15 +29,20 @@ struct MAVTelemetry {
     private var local = false
     var receiving: Bool { !arrival.isEmpty }
 
-    // What the browser preview shows.
-    static var sample: MAVTelemetry {
-        var state = MAVTelemetry()
-        state.attitude = Attitude(roll:12.6,pitch:4,heading:270)
-        state.position = Position(altitude:18.5,groundSpeed:5)
-        state.mode = "Armed · Offboard"
-        state.battery = 76
-        state.gps = "3D · 17 sats"
-        return state
+    var readout: Readout {
+        var r = Readout()
+        if let mode { r.status.append(.init(name:"Mode",value:mode,warn:mode.hasPrefix("Disarmed"))) }
+        if let battery { r.status.append(.init(name:"Battery",value:"\(battery)%",warn:battery < 25)) }
+        if let gps { r.status.append(.init(name:"GPS",value:gps)) }
+        r.roll = attitude?.roll
+        r.pitch = attitude?.pitch
+        r.heading = attitude?.heading
+        r.altitude = position?.altitude
+        r.speed = position?.groundSpeed
+        if let a = attitude, !trail.points.isEmpty {
+            r.scene = .measured(trail,heading:a.heading,pitch:a.pitch,roll:a.roll)
+        }
+        return r
     }
 
     static func gpsLabel(fix: Int, satellites: Int) -> String {

@@ -59,8 +59,8 @@ struct LiveStudio: View {
     let source: String
     let log: SignalLog
     let keys: [String]
+    @Binding var pick: WorkspaceSelection
     var subscribe: ([String]) -> Void = { _ in }
-    @State private var pick = WorkspaceSelection(names:[])
     @State private var frozen: SignalLog?
     @State private var lag = 0.0
     @State private var search = ""
@@ -80,20 +80,18 @@ struct LiveStudio: View {
     var body: some View {
         VStack(spacing:12) {
             HStack {
-                Text("Telemetry Studio").font(.headline)
+                label(frozen == nil ? "Live":"Frozen, still receiving",14)
                 Spacer()
                 Button(frozen == nil ? "Freeze":"Resume") {
                     if frozen == nil { frozen = log } else { frozen = nil; lag = 0 }
                 }.foregroundStyle(frozen == nil ? ice:amber)
             }
-            if frozen != nil { mono("FROZEN  /  RECEIVER ACTIVE",11,amber) }
             Scope(traces:traces,end:data.now,seconds:$pick.seconds,lag:$lag) {
                 if frozen == nil { frozen = log }
             }
             if let frozen {
                 if let scene = frozen.scene(at:frozen.now-lag) {
-                    mono("POSITION AT CURSOR",11,amber)
-                    FlightViewer(scene:scene,live:true)
+                    FlightViewer(scene:scene).frame(height:300)
                 } else {
                     Text("No recent pose at this time").font(.caption).foregroundStyle(dim)
                 }

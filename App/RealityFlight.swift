@@ -43,7 +43,7 @@ struct RealityFlight: UIViewRepresentable {
             camera.camera.fieldOfViewInDegrees = 42
             root.addChild(camera)
             root.addChild(craft)
-            let grid = UIColor(red:0.1,green:0.21,blue:0.27,alpha:1)
+            let grid = UIColor(red:0.15,green:0.18,blue:0.21,alpha:1)
             for i in -6...6 {
                 let v = Float(i*2)
                 part(root,grid,[v,-4,0],[0.022,0.022,24])

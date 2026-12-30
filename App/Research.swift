@@ -4,7 +4,7 @@ import SwiftUI
 import Charts
 #endif
 
-let traceColors = [ice,amber,mint,Color(red:0.76,green:0.56,blue:1)]
+let traceColors = [ice,amber,mint,violet]
 struct Trace {
     let name,unit: String
     let points: [Sample]
@@ -21,9 +21,9 @@ struct Trace {
 func chip(_ text: String,_ selected: Bool,_ action: @escaping () -> Void) -> some View {
     Button(action:action) {
         Text(text).font(.system(size:13,weight:.semibold))
-            .foregroundStyle(selected ? Color.black:dim)
-            .frame(maxWidth:.infinity).frame(height:37)
-            .background(selected ? ice:panel).clipShape(RoundedRectangle(cornerRadius:10))
+            .foregroundStyle(selected ? Color.white:dim)
+            .frame(maxWidth:.infinity).frame(height:36)
+            .background(selected ? raised:panel).clipShape(RoundedRectangle(cornerRadius:8))
     }.buttonStyle(.plain)
 }
 
@@ -56,7 +56,7 @@ struct Scope: View {
                 let x = w*Double(j)/10
                 segment(&p,x,6,x,142)
             }
-        }.stroke(dim.opacity(0.17),lineWidth:1)
+        }.stroke(line,lineWidth:1)
     }
     @ViewBuilder func curves(_ w: Double) -> some View {
         #if os(iOS)
@@ -126,9 +126,9 @@ struct Scope: View {
             }
             VStack(spacing:10) {
                 HStack {
-                    mono("AUTO SCALE BY UNIT",10,dim)
+                    label("Each unit has its own scale")
                     Spacer()
-                    mono(lag > 0 ? "−"+num(lag)+" s":"LATEST",12,ice)
+                    mono(lag > 0 ? "−"+num(lag)+" s":"Latest",12,ice)
                 }
                 GeometryReader { g in plot(Double(g.size.width)) }.frame(height:148)
                 HStack { mono("−\(seconds) s",11,dim); Spacer(); mono("0 s",11,dim) }
@@ -142,7 +142,7 @@ struct Scope: View {
                         mono(trace.read(at:cursor).map { num($0)+" "+trace.unit } ?? "—",13,traceColors[i])
                     }
                 }
-            }.padding(14).background(panel).clipShape(RoundedRectangle(cornerRadius:18))
+            }.padding(14).background(panel).clipShape(RoundedRectangle(cornerRadius:16))
         }
     }
 }
@@ -170,9 +170,8 @@ struct Analysis: View {
         let rms = sqrt(errors.reduce(0.0){ $0+$1*$1 }/Double(errors.count))
         VStack(spacing:12) {
             HStack {
-                Text("Telemetry Studio").font(.title2.bold())
-                Spacer()
-                Button(browse ? "Done":"Signals +") { browse.toggle() }.foregroundStyle(ice)
+                TrackingRow(rmse:rms,peak:errors.max() ?? 0,note:"\(pick.seconds) s")
+                Button(browse ? "Done":"Signals") { browse.toggle() }.foregroundStyle(ice).frame(height:44)
             }
             HStack(spacing:6) {
                 ForEach(0..<4,id: \.self) { i in
@@ -184,13 +183,6 @@ struct Analysis: View {
             if browse {
                 SignalPicker(keys:DemoSignals.names,selection:pick.names) { pick.toggle($0) }
             } else {
-                HStack {
-                    mono("TRACKING",10,dim)
-                    Spacer()
-                    mono("RMS "+num(rms)+" cm",12,ice)
-                    Spacer()
-                    mono("MAX "+num(errors.max() ?? 0)+" cm",12,amber)
-                }.padding(.horizontal,6)
                 #if os(iOS)
                 LayoutBar(source:"Simulation",selection:$pick)
                     .onChange(of:pick.seconds) { _, s in lag = min(lag,Double(s)) }
@@ -200,12 +192,6 @@ struct Analysis: View {
                     if let saved { chip("Restore",false) { pick = saved; lag = 0 } }
                 }
                 #endif
-                HStack {
-                    Text("Position at cursor").font(.headline)
-                    Spacer()
-                    mono("SIM",11,ice)
-                }
-                FlightViewer(scene:.simulation(t-lag),live:false)
             }
         }.buttonStyle(.plain)
     }
@@ -218,7 +204,7 @@ struct SignalPicker: View {
     var body: some View {
         VStack(spacing:6) {
             HStack {
-                mono("SELECT UP TO FOUR",11,dim)
+                label("Select up to four",13)
                 Spacer()
                 mono("\(selection.count) / 4",12,ice)
             }

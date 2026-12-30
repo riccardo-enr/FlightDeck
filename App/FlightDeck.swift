@@ -14,19 +14,31 @@ import SwiftData
     }
 }
 
-let ice = Color(red:0.22,green:0.86,blue:1)
-let dim = Color(red:0.57,green:0.65,blue:0.73)
-let panel = Color(red:0.065,green:0.094,blue:0.13)
-let amber = Color(red:1,green:0.67,blue:0.19)
-let mint = Color(red:0.31,green:0.91,blue:0.67)
+// The colours of the Linux app. See linux/qml/Theme.qml.
+let back = Color(red:0.043,green:0.051,blue:0.063)
+let panel = Color(red:0.067,green:0.078,blue:0.094)
+let raised = Color(red:0.106,green:0.125,blue:0.153)
+let line = Color(red:0.149,green:0.173,blue:0.204)
+let dim = Color(red:0.60,green:0.64,blue:0.69)
+let ice = Color(red:0.298,green:0.788,blue:0.941)
+let amber = Color(red:1,green:0.698,blue:0.141)
+let violet = Color(red:0.706,green:0.549,blue:1)
+let mint = Color(red:0.357,green:0.839,blue:0.627)
 
 func num(_ x:Double)->String {
     guard x.isFinite, abs(x) < Double(Int.max)/11 else { return "—" }
     let v = Int((abs(x)*10).rounded())
     return (x < -0.05 ? "−" : "") + "\(v/10).\(v%10)"
 }
+func clock(_ seconds: Double) -> String {
+    let v = Int((max(0,seconds)*10).rounded())
+    return "\(v/600):\(v/100%6)\(v/10%10).\(v%10)"
+}
 func mono(_ s:String,_ size:CGFloat = 12,_ color:Color = .white)->some View {
-    Text(s).font(.system(size:size,weight:.semibold,design:.monospaced)).foregroundStyle(color)
+    Text(s).font(.system(size:size,weight:.medium,design:.monospaced)).foregroundStyle(color)
+}
+func label(_ s: String,_ size: CGFloat = 12) -> some View {
+    Text(s).font(.system(size:size)).foregroundStyle(dim)
 }
 func segment(_ path:inout Path,_ x:Double,_ y:Double,_ a:Double,_ b:Double) {
     path.move(to:CGPoint(x:x,y:y))
@@ -36,174 +48,337 @@ func segment(_ path:inout Path,_ x:Double,_ y:Double,_ a:Double,_ b:Double) {
 struct Horizon:View {
     var roll:Double
     var pitch:Double
+    var size = 92.0
     var body:some View {
+        let r = size/2
+        let perDegree = r/32
         ZStack {
-            Circle().fill(panel)
             ZStack {
-                LinearGradient(colors:[Color(red:0.02,green:0.24,blue:0.52),Color(red:0.14,green:0.66,blue:0.93)],startPoint:.top,endPoint:.bottom)
-                    .frame(width:420,height:220).offset(y:-110)
-                LinearGradient(colors:[Color(red:0.28,green:0.34,blue:0.4),Color(red:0.08,green:0.105,blue:0.15)],startPoint:.top,endPoint:.bottom)
-                    .frame(width:420,height:220).offset(y:110)
-                Path { p in segment(&p,0,220,440,220) }.stroke(Color.white,lineWidth:2).frame(width:440,height:440)
-                ForEach(-4..<5,id: \.self) { i in
-                    if i != 0 {
-                        HStack(spacing:6) {
-                            if i%2 == 0 { mono("\(abs(i)*5)",11) }
-                            Rectangle().fill(.white).frame(width:i%2 == 0 ? 56:26,height:1.5)
-                            if i%2 == 0 { mono("\(abs(i)*5)",11) }
-                        }.offset(y:Double(-i*21))
-                    }
+                LinearGradient(colors:[Color(red:0.06,green:0.36,blue:0.62),Color(red:0.2,green:0.66,blue:0.9)],startPoint:.top,endPoint:.bottom)
+                    .frame(width:size*3,height:size*2).offset(y:-size)
+                LinearGradient(colors:[Color(red:0.36,green:0.40,blue:0.45),Color(red:0.17,green:0.2,blue:0.24)],startPoint:.top,endPoint:.bottom)
+                    .frame(width:size*3,height:size*2).offset(y:size)
+                Rectangle().fill(.white).frame(width:size*3,height:1.5)
+                ForEach([-20,-10,10,20],id: \.self) { i in
+                    Rectangle().fill(.white).frame(width:i%20 == 0 ? r*0.6:r*0.36,height:1).offset(y:Double(-i)*perDegree)
                 }
-            }.frame(width:440,height:440).offset(y:pitch*4.2).rotationEffect(.degrees(-roll))
-                .frame(width:258,height:258).clipShape(Circle())
-            Circle().stroke(dim.opacity(0.5),lineWidth:1).frame(width:262,height:262)
+            }.frame(width:size*3,height:size*4).offset(y:max(-45,min(45,pitch))*perDegree).rotationEffect(.degrees(-roll))
+                .frame(width:size,height:size).clipShape(Circle())
             Path { p in
-                for i in -30...30 {
-                    let a = Double(i)*Double.pi/60
-                    let r:Double = i%5 == 0 ? 133:140
-                    segment(&p,146+sin(a)*r,146-cos(a)*r,146+sin(a)*144,146-cos(a)*144)
-                }
-            }.stroke(dim,lineWidth:1.4)
-            Path { p in
-                for i in [-60,-45,-30,-20,-10,10,20,30,45,60] {
-                    let a = Double(i)*Double.pi/180
-                    let r:Double = i%30 == 0 ? 109:117
-                    segment(&p,146+sin(a)*r,146-cos(a)*r,146+sin(a)*125,146-cos(a)*125)
-                }
-            }.stroke(.white,lineWidth:2)
-            Path { p in
-                p.move(to:CGPoint(x:139,y:21))
-                p.addLine(to:CGPoint(x:153,y:21))
-                p.addLine(to:CGPoint(x:146,y:32))
-            }.fill(amber)
-            Path { p in
-                for s in [-1.0,1.0] {
-                    segment(&p,146+s*87,146,146+s*35,146)
-                    segment(&p,146+s*35,144,146+s*35,159)
-                }
-            }.stroke(amber,lineWidth:5)
-            Circle().fill(amber).frame(width:9,height:9)
-        }.frame(width:292,height:292)
+                segment(&p,r*0.35,r,r*0.75,r)
+                segment(&p,r*1.25,r,r*1.65,r)
+            }.stroke(amber,lineWidth:3)
+            Circle().fill(amber).frame(width:4,height:4)
+        }.frame(width:size,height:size)
     }
 }
 
 struct Deck:View {
-    @State var t = 0.0
-    @State var paused = false
-    @State var tab = 0
-    @State var pick = WorkspaceSelection(names:["Tracking error","Solver time","NMPC cost"])
-    @State var lag = 0.0
-    @State private var showBridge = false
-    let names = ["Dashboard","Trajectory","Studio"]
+    @State private var t = 0.0
+    @State private var paused = false
+    @State private var tab = 0
+    @State private var pick = WorkspaceSelection(names:["Tracking error","Solver time","NMPC cost"])
+    @State private var lag = 0.0
+    @State private var showSources = false
+    #if os(iOS)
+    @State private var source = Source.simulation
+    @State private var rosPick = WorkspaceSelection(names:[])
+    @State private var mavPick = WorkspaceSelection(names:[])
+    @StateObject private var link = BridgeLink()
+    @StateObject private var listener = MAVListener()
+    @StateObject private var book = LogBook()
+    private var simulating: Bool { source == .simulation }
+    #else
+    private var simulating: Bool { true }
+    #endif
+    private let tabs = [("Flight",0),("Signals",2),("Compare",7)]
 
-    var roll:Double { 12+7*sin(t*0.42) }
-    var pitch:Double { 4+3*sin(t*0.65) }
     var body:some View {
         ZStack {
-            Color(red:0.025,green:0.042,blue:0.067).ignoresSafeArea()
+            back.ignoresSafeArea()
             VStack(spacing:0) {
-                HStack(spacing:9) {
-                    Image(systemName:"paperplane.fill").font(.title2).foregroundStyle(ice)
-                    Text("FlightDeck").font(.system(size:24,weight:.bold))
-                    Spacer()
-                    Button { showBridge = true } label: {
-                        Glyph(index:6).foregroundStyle(ice).frame(width:40,height:44)
-                    }.accessibilityLabel("Telemetry connections")
-                    Button { paused.toggle(); if !paused { lag = 0 } } label:{
-                        HStack(spacing:7) {
-                            Circle().fill(paused ? amber:ice).frame(width:6,height:6)
-                            mono(paused ? "PAUSED":"SIM",12,paused ? amber:ice)
-                            Image(systemName:paused ? "play.fill":"pause.fill").font(.caption)
-                        }.padding(.horizontal,13).frame(height:34).background(panel).clipShape(Capsule())
-                    }
-                }.padding(.horizontal,20).frame(height:58)
-                ScrollView {
-                    VStack(spacing:15) {
-                        if tab == 0 { dashboard }
-                        else if tab == 1 { Track(t:t-lag) }
-                        else { Analysis(t:t,paused:$paused,lag:$lag,pick:$pick) }
-                    }.padding(.horizontal,16).padding(.bottom,20)
-                }
-                HStack(spacing:0) {
-                    ForEach(0..<3,id: \.self) { i in
-                        Button { tab = i } label:{
-                            VStack(spacing:5) {
-                                Glyph(index:i)
-                                Text(names[i]).font(.system(size:12,weight:.medium))
-                            }.frame(maxWidth:.infinity).frame(height:65).foregroundStyle(tab == i ? ice:dim)
-                        }
-                    }
-                }.background(panel)
+                header
+                screen.frame(maxWidth:.infinity,maxHeight:.infinity)
+                tabBar
             }
         }.foregroundStyle(.white).buttonStyle(.plain).preferredColorScheme(.dark)
-        .sheet(isPresented:$showBridge) { BridgeView() }
+        .sheet(isPresented:$showSources) { sources }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds:100_000_000)
-                if !paused && !showBridge { t += 0.1 }
+                if simulating && !paused && !showSources { t += 0.1 }
             }
         }
+        #if os(iOS) && DEBUG && targetEnvironment(simulator)
+        .task { await openForScreenshots() }
+        #endif
     }
-    var dashboard:some View {
-        VStack(spacing:13) {
-            HStack {
-                Image(systemName:"location.fill").foregroundStyle(ice)
-                mono("OFFBOARD",13,ice)
-                Spacer()
-                mono("T+ \(clock)",13,dim)
-                Spacer()
-                Glyph(index:3).foregroundStyle(mint)
-                mono("84%",14)
-            }.padding(.horizontal,8).frame(height:34)
-            Horizon(roll:roll,pitch:pitch)
-            HStack {
-                mono("ROLL",11,dim)
-                mono(num(roll)+"°",15)
-                Spacer()
-                mono("PITCH",11,dim)
-                mono(num(pitch)+"°",15)
-            }.frame(width:260)
-            HStack(spacing:0) {
-                stat("ALTITUDE",num(24.6+sin(t*0.3)),"m")
-                Divider()
-                stat("VELOCITY",num(5.2+cos(t*0.5)),"m/s")
-                Divider()
-                stat("HEADING","\(Int(128+17*sin(t*0.2)))°","")
-            }.frame(height:84).background(panel).clipShape(RoundedRectangle(cornerRadius:18))
-            HStack {
-                Text("System health").font(.headline)
-                Spacer()
-                mono("● NOMINAL",11,mint)
-            }.padding(.top,4)
-            VStack(spacing:0) {
-                row("antenna.radiowaves.left.and.right","GPS","3D fix · 18 sats")
-                Divider()
-                row("scope","Estimator","EKF2 · Healthy")
-                Divider()
-                row("wifi","Link","\(Int(15+4*sin(t))) ms · 0% loss")
-            }.padding(.horizontal,16).background(panel).clipShape(RoundedRectangle(cornerRadius:18))
-        }
-    }
-    var clock:String {
-        let v = Int(t)+142
-        return "\(v/600)\(v/60%10):\(v%60/10)\(v%10)"
-    }
-    func stat(_ label:String,_ value:String,_ unit:String)->some View {
-        VStack(spacing:7) {
-            mono(label,11,dim)
-            HStack(alignment:.lastTextBaseline,spacing:3) {
-                mono(value,25)
-                if !unit.isEmpty { mono(unit,12,ice) }
-            }
-        }.frame(maxWidth:.infinity)
-    }
-    func row(_ icon:String,_ title:String,_ value:String)->some View {
-        HStack {
-            Glyph(index:icon == "wifi" ? 6 : (icon == "scope" ? 5:4)).foregroundStyle(ice)
-            Text(title).font(.system(size:15))
+
+    private var header: some View {
+        HStack(spacing:10) {
+            Button { showSources = true } label: {
+                HStack(spacing:9) {
+                    Circle().fill(sourceColor).frame(width:8,height:8)
+                    Text(sourceName).font(.system(size:18,weight:.bold))
+                    Text("▾").foregroundStyle(dim)
+                }.frame(height:44).contentShape(Rectangle())
+            }.accessibilityLabel("Source: "+sourceName)
             Spacer()
-            mono(value,13)
-        }.frame(height:44)
+            if simulating {
+                Button { paused.toggle(); if !paused { lag = 0 } } label: {
+                    Text(paused ? "Play":"Pause").font(.system(size:14,weight:.semibold))
+                        .foregroundStyle(paused ? back:Color.white)
+                        .padding(.horizontal,16).frame(height:34)
+                        .background(paused ? ice:raised).clipShape(RoundedRectangle(cornerRadius:8))
+                }
+            }
+        }.padding(.horizontal,16).frame(height:52)
+    }
+
+    private var tabBar: some View {
+        HStack(spacing:0) {
+            ForEach(0..<3,id: \.self) { i in
+                Button { tab = i } label:{
+                    VStack(spacing:4) {
+                        Glyph(index:tabs[i].1)
+                        Text(tabs[i].0).font(.system(size:11,weight:.medium))
+                    }.frame(maxWidth:.infinity).frame(height:56).foregroundStyle(tab == i ? ice:dim).contentShape(Rectangle())
+                }
+            }
+        }.background(panel)
+    }
+
+    @ViewBuilder private var simulation: some View {
+        if tab == 0 {
+            FlightScreen(readout:simulated(t-lag)) {
+                let errors = (0...100).map { errorCM(t-lag-Double($0)/10) }
+                TrackingRow(rmse:sqrt(errors.reduce(0.0) { $0+$1*$1 }/101),peak:errors.max() ?? 0,note:"last 10 s")
+            }
+        } else {
+            ScrollView {
+                Analysis(t:t,paused:$paused,lag:$lag,pick:$pick).padding(.horizontal,16).padding(.bottom,20)
+            }
+        }
+    }
+
+    private func simulated(_ s: Double) -> Readout {
+        var r = Readout()
+        r.status = [.init(name:"Mode",value:"Offboard"), .init(name:"Battery",value:"84%"),
+                    .init(name:"GPS",value:"3D · 18 sats"), .init(name:"Link",value:"\(Int(15+4*sin(s))) ms")]
+        let scene = FlightScene.simulation(s)
+        r.altitude = scene.drone.y+4
+        r.speed = 5.2+cos(s*0.5)
+        r.heading = scene.yaw < 0 ? scene.yaw+360:scene.yaw
+        r.roll = scene.roll
+        r.pitch = scene.pitch
+        r.scene = scene
+        return r
+    }
+
+    #if os(iOS)
+    private var sourceName: String {
+        switch source {
+        case .simulation: return "Simulation"
+        case .ros: return "ROS 2"
+        case .mavlink: return "MAVLink"
+        case .log: return book.replay?.run.name ?? "Logs"
+        }
+    }
+    private var sourceColor: Color {
+        switch source {
+        case .simulation: return violet
+        case .ros: return link.sample == nil ? amber:mint
+        case .mavlink: return listener.telemetry.receiving ? mint:amber
+        case .log: return ice
+        }
+    }
+    private var sources: some View {
+        SourcesView(source:$source,link:link,listener:listener,book:book)
+    }
+
+    @ViewBuilder private var screen: some View {
+        if tab == 2 {
+            CompareScreen(book:book) { showSources = true }
+        } else {
+            switch source {
+            case .simulation: simulation
+            case .ros:
+                if tab == 0 {
+                    FlightScreen(readout:link.readout,waiting:"Waiting for ROS 2",detail:link.status) { EmptyView() }
+                } else {
+                    ScrollView {
+                        LiveStudio(source:"ROS 2",log:link.log,keys:link.fieldNames,pick:$rosPick) { link.select($0) }
+                            .padding(.horizontal,16).padding(.bottom,20)
+                    }
+                }
+            case .mavlink:
+                if tab == 0 {
+                    FlightScreen(readout:listener.telemetry.readout,waiting:"Listening for MAVLink",detail:listener.status+"\nFlightDeck never sends anything back.") { EmptyView() }
+                } else {
+                    ScrollView {
+                        LiveStudio(source:"MAVLink",log:listener.telemetry.log,keys:listener.telemetry.log.streams.keys.sorted(),pick:$mavPick)
+                            .padding(.horizontal,16).padding(.bottom,20)
+                    }
+                }
+            case .log:
+                if let replay = book.replay {
+                    if tab == 0 { ReplayFlight(replay:replay).id(replay.id) }
+                    else { ReplaySignals(replay:replay).id(replay.id) }
+                } else {
+                    Notice(title:"No log open",detail:"Open a PX4 .ulg or MAVLink .tlog file to replay it.",action:"Open a log") { showSources = true }
+                }
+            }
+        }
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    // Lets Tests/screenshots.sh reach every screen without touching it.
+    private func openForScreenshots() async {
+        let env = ProcessInfo.processInfo.environment
+        tab = Int(env["FLIGHTDECK_TAB"] ?? "") ?? 0
+        showSources = env["FLIGHTDECK_SOURCES"] != nil
+        if let port = env["FLIGHTDECK_MAVLINK"] {
+            listener.start(port:port,systemID:"1")
+            source = .mavlink
+        }
+        guard let paths = env["FLIGHTDECK_OPEN"] else { return }
+        await book.open(paths.split(separator:":").map { URL(fileURLWithPath:String($0)) })
+        source = .log
+        if let replay = book.replay, let time = replay.stats.peakTime.isFinite ? replay.stats.peakTime:nil { replay.seek(time) }
+    }
+    #endif
+    #else
+    private let sourceName = "Simulation"
+    private let sourceColor = violet
+    private var sources: some View {
+        ZStack {
+            back.ignoresSafeArea()
+            VStack(spacing:16) {
+                Text("Sources").font(.title2.bold())
+                Text("Live ROS 2 and MAVLink, and flight logs, need the iPhone app. This preview runs the simulation only.").foregroundStyle(dim)
+                Button("Done") { showSources = false }.foregroundStyle(ice)
+            }.padding(24)
+        }.foregroundStyle(.white).preferredColorScheme(.dark)
+    }
+    @ViewBuilder private var screen: some View {
+        if tab == 2 {
+            Notice(title:"Compare flights",detail:"Comparing flight logs needs the iPhone app.",action:"",run:{})
+        } else { simulation }
+    }
+    #endif
+}
+
+struct Notice: View {
+    let title, detail, action: String
+    let run: () -> Void
+    var body: some View {
+        VStack(spacing:12) {
+            Text(title).font(.title2.bold())
+            Text(detail).font(.system(size:15)).foregroundStyle(dim).multilineTextAlignment(.center)
+            if !action.isEmpty {
+                Button(action:run) {
+                    Text(action).font(.system(size:15,weight:.semibold)).foregroundStyle(back)
+                        .padding(.horizontal,20).frame(height:44)
+                        .background(ice).clipShape(RoundedRectangle(cornerRadius:9))
+                }.padding(.top,6)
+            }
+        }.padding(28)
+    }
+}
+
+// The same for every source: status, the 3D view with its instruments, then what the source adds.
+struct FlightScreen<Extra: View>: View {
+    let readout: Readout
+    var waiting = ""
+    var detail = ""
+    @ViewBuilder let extra: () -> Extra
+
+    var body: some View {
+        VStack(spacing:12) {
+            if !readout.status.isEmpty { StatusStrip(items:readout.status) }
+            if let scene = readout.scene {
+                FlightViewer(scene:scene,readout:readout)
+            } else if readout.altitude != nil || readout.roll != nil {
+                // Attitude without position, or the other way round.
+                VStack {
+                    Spacer()
+                    label("No 3D view without both position and attitude",14)
+                    Spacer()
+                    Instruments(readout:readout)
+                }.padding(14).frame(maxWidth:.infinity).background(panel).clipShape(RoundedRectangle(cornerRadius:16))
+            } else {
+                Spacer()
+                Notice(title:waiting,detail:detail,action:"",run:{})
+                Spacer()
+            }
+            extra()
+        }.padding(.horizontal,16).padding(.bottom,12)
+    }
+}
+
+struct StatusStrip: View {
+    let items: [Readout.Status]
+    private var row: some View {
+        HStack(spacing:18) {
+            ForEach(0..<items.count,id: \.self) { i in
+                HStack(spacing:6) {
+                    label(items[i].name,13)
+                    Text(items[i].value).font(.system(size:13,weight:.semibold)).foregroundStyle(items[i].warn ? amber:Color.white)
+                }
+            }
+        }
+    }
+    var body: some View {
+        #if os(iOS)
+        ScrollView(.horizontal,showsIndicators:false) { row }.frame(height:22)
+        #else
+        row
+        #endif
+    }
+}
+
+struct Instruments: View {
+    let readout: Readout
+    private func figure(_ name: String,_ value: Double?,_ unit: String) -> some View {
+        VStack(alignment:.leading,spacing:1) {
+            label(name,11)
+            mono(value.map { num($0)+unit } ?? "—",15)
+        }.frame(width:78,alignment:.leading)
+    }
+    var body: some View {
+        HStack(spacing:14) {
+            Horizon(roll:readout.roll ?? 0,pitch:readout.pitch ?? 0,size:78).opacity(readout.roll == nil ? 0.25:1)
+            VStack(alignment:.leading,spacing:8) {
+                HStack(spacing:0) {
+                    figure("Altitude",readout.altitude," m")
+                    figure("Speed",readout.speed," m/s")
+                    figure("Heading",readout.heading,"°")
+                }
+                HStack(spacing:0) {
+                    figure("Roll",readout.roll,"°")
+                    figure("Pitch",readout.pitch,"°")
+                }
+            }
+            Spacer()
+        }
+    }
+}
+
+struct TrackingRow: View {
+    let rmse, peak: Double
+    let note: String
+    var body: some View {
+        HStack(spacing:22) {
+            VStack(alignment:.leading,spacing:1) {
+                label("Tracking RMSE, "+note)
+                mono(num(rmse)+" cm",20)
+            }
+            VStack(alignment:.leading,spacing:1) {
+                label("Peak error")
+                mono(num(peak)+" cm",20)
+            }
+            Spacer()
+        }
     }
 }
 
@@ -256,6 +431,9 @@ struct Glyph:View {
                     segment(&p,x,12,x+5,12)
                     segment(&p,12,x,12,x+5)
                 }
+            case 7:
+                arc(8.5,12,6.5,0,360)
+                arc(15.5,12,6.5,0,360)
             default:
                 for r in [1.0,6,10,14] { arc(12,19,r,222,318) }
             }
