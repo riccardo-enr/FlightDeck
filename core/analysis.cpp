@@ -54,8 +54,9 @@ Table tabulate(const Vehicle& v, double from, double to) {
 Stats segmentStats(const Vehicle& v, double from, double to) {
   Stats s;
   double xy = 0, z = 0;
+  size_t next = v.reference.upper(from);
   for (size_t i = v.odometry.lower(from), n = v.odometry.upper(to); i < n; ++i) {
-    const auto r = v.referenceAt(v.odometry.t[i]);
+    const auto r = v.referenceAt(v.odometry.t[i], next);
     if (!r) continue;
     const Vec3 e = v.odometry.v[i].position - *r;
     xy += double(e.x) * e.x + double(e.y) * e.y;
@@ -169,9 +170,17 @@ MatchResult matchSegment(const Vehicle& a, double from, double to, const Vehicle
     return Match{offset, best};
   };
 
-  std::vector<double> costs;
+  // Offsets only increase here, so each probe walks once through run B's reference.
   const long steps = long((hi - lo) / 0.1) + 1;
-  for (long i = 0; i <= steps; ++i) costs.push_back(cost(std::min(lo + 0.1 * double(i), hi)));
+  std::vector<double> costs(size_t(steps) + 1, 0);
+  for (const auto& [t, r] : probe) {
+    size_t next = b.reference.upper(t + lo);
+    for (size_t i = 0; i < costs.size(); ++i) {
+      const auto other = b.referenceAt(t + std::min(lo + 0.1 * double(i), hi), next);
+      costs[i] += other ? (*other - r).norm() : std::numeric_limits<double>::infinity();
+    }
+  }
+  for (double& c : costs) c /= double(probe.size());
   std::optional<Match> best;
   std::vector<Match> minima;
   for (size_t i = 0; i < costs.size(); ++i) {
@@ -181,7 +190,14 @@ MatchResult matchSegment(const Vehicle& a, double from, double to, const Vehicle
     // A long constant reference has a flat cost; refining its first point is enough.
     if (i && costs[i - 1] == costs[i]) continue;
     minima.push_back(refine(std::min(lo + 0.1 * double(i), hi)));
-    if (!best || minima.back().residual < best->residual) best = minima.back();
+    const Match& found = minima.back();
+    if (!best || found.residual < best->residual) best = found;
+    // No residual is below zero, so nothing later can beat this by more than the tolerance. It is
+    // the answer unless an earlier one is about as good. Periodic references stop here early.
+    if (found.residual <= kTieTolerance &&
+        std::none_of(minima.begin(), minima.end() - 1,
+                     [&](const Match& m) { return m.residual <= found.residual + kTieTolerance; }))
+      return {found, ""};
   }
   if (!best || best->residual > kMaxResidual)
     return {{}, "Run B never follows the reference flown in this segment"};

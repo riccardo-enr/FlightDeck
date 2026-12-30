@@ -1,6 +1,8 @@
 #include "dataset.hpp"
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 
 namespace fd {
 
@@ -34,6 +36,21 @@ Curve collect(const Series<T>& s, double from, double to, F f) {
 }
 }  // namespace
 
+bool readFile(const std::string& path, std::vector<uint8_t>& bytes) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return false;
+  std::error_code unknown;
+  if (const auto size = std::filesystem::file_size(path, unknown); !unknown) bytes.reserve(size + (1 << 20));
+  constexpr size_t kBlock = 1 << 20;  // in blocks, because a device or pipe has no size to ask for
+  while (in) {
+    const size_t used = bytes.size();
+    bytes.resize(used + kBlock);
+    in.read(reinterpret_cast<char*>(bytes.data() + used), kBlock);
+    bytes.resize(used + size_t(in.gcount()));
+  }
+  return true;
+}
+
 double now() {
   using namespace std::chrono;
   static const double start = duration<double>(system_clock::now().time_since_epoch()).count();
@@ -64,7 +81,15 @@ std::string px4ModeName(int state) {
 }
 
 std::optional<Vec3> Vehicle::referenceAt(double t) const {
-  const size_t i = reference.upper(t);
+  size_t next = reference.upper(t);
+  return referenceAt(t, next);
+}
+
+std::optional<Vec3> Vehicle::referenceAt(double t, size_t& next) const {
+  // Steps cover the usual case. After a long jump, search.
+  for (int steps = 0; next < reference.size() && reference.t[next] <= t; ++next)
+    if (++steps > 16) { next = reference.upper(t); break; }
+  const size_t i = next;
   if (i == 0 || t - reference.t[i - 1] > kReferenceGap) return {};
   const Vec3 a = reference.v[i - 1];
   if (i == reference.size()) return a;
@@ -121,8 +146,8 @@ double Vehicle::value(Signal s, double t) const {
 
 Curve Vehicle::curve(Signal s, double from, double to) const {
   if (s == Signal::TrackingError)
-    return collect(odometry, from, to, [this](double t, const Odometry& o) {
-      const auto r = referenceAt(t);
+    return collect(odometry, from, to, [this, next = reference.upper(from)](double t, const Odometry& o) mutable {
+      const auto r = referenceAt(t, next);
       return r ? (o.position - *r).norm() * 100 : kNaN;
     });
   if (isRate(s))

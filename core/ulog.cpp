@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
 #include <iterator>
+#include <map>
+#include <set>
 
 namespace fd {
 
@@ -16,12 +17,29 @@ constexpr uint8_t kSync[] = {0x2F, 0x73, 0x13, 0x20, 0x25, 0x0C, 0xBB, 0x12};
 struct Field { std::string type; size_t count = 1; };
 struct Layout { std::vector<std::pair<std::string, Field>> fields; };
 
-size_t baseSize(const std::string& type) {
-  static const std::map<std::string, size_t> sizes{
-      {"int8_t", 1}, {"uint8_t", 1}, {"bool", 1}, {"char", 1}, {"int16_t", 2}, {"uint16_t", 2},
-      {"int32_t", 4}, {"uint32_t", 4}, {"float", 4}, {"int64_t", 8}, {"uint64_t", 8}, {"double", 8}};
-  const auto it = sizes.find(type);
-  return it == sizes.end() ? 0 : it->second;
+// Everything FlightDeck reads. A log holds many more topics, which are skipped.
+const std::set<std::string> kTopics{
+    "vehicle_attitude", "vehicle_angular_velocity", "vehicle_local_position", "trajectory_setpoint",
+    "vehicle_local_position_setpoint", "vehicle_rates_setpoint", "vehicle_status", "battery_status",
+    "vehicle_gps_position", "vehicle_gnss", "estimator_status_flags"};
+
+enum class Type : uint8_t { None, I8, U8, I16, U16, I32, U32, F32, I64, U64, F64 };
+Type baseType(const std::string& name) {
+  static const std::map<std::string, Type> types{
+      {"int8_t", Type::I8}, {"uint8_t", Type::U8}, {"bool", Type::U8}, {"char", Type::U8},
+      {"int16_t", Type::I16}, {"uint16_t", Type::U16}, {"int32_t", Type::I32}, {"uint32_t", Type::U32},
+      {"float", Type::F32}, {"int64_t", Type::I64}, {"uint64_t", Type::U64}, {"double", Type::F64}};
+  const auto it = types.find(name);
+  return it == types.end() ? Type::None : it->second;
+}
+size_t width(Type type) {
+  switch (type) {
+    case Type::None: return 0;
+    case Type::I8: case Type::U8: return 1;
+    case Type::I16: case Type::U16: return 2;
+    case Type::I32: case Type::U32: case Type::F32: return 4;
+    default: return 8;
+  }
 }
 
 template <class T>
@@ -33,7 +51,7 @@ T get(const uint8_t* p) {
 
 // A located field, ready to read from any message of its topic.
 struct Slot {
-  std::string type;
+  Type type = Type::None;
   size_t offset = 0, count = 0;
   explicit operator bool() const { return count > 0; }
 };
@@ -42,19 +60,21 @@ struct Message {
   const uint8_t* data = nullptr;
   size_t size = 0;
   double read(const Slot& s, size_t i = 0) const {
-    const size_t width = baseSize(s.type), at = s.offset + i * width;
-    if (i >= s.count || at + width > size) return kNaN;
+    const size_t bytes = width(s.type), at = s.offset + i * bytes;
+    if (i >= s.count || at + bytes > size) return kNaN;
     const uint8_t* p = data + at;
-    if (s.type == "float") return get<float>(p);
-    if (s.type == "double") return get<double>(p);
-    if (s.type == "int8_t") return get<int8_t>(p);
-    if (s.type == "int16_t") return get<int16_t>(p);
-    if (s.type == "uint16_t") return get<uint16_t>(p);
-    if (s.type == "int32_t") return get<int32_t>(p);
-    if (s.type == "uint32_t") return get<uint32_t>(p);
-    if (s.type == "int64_t") return double(get<int64_t>(p));
-    if (s.type == "uint64_t") return double(get<uint64_t>(p));
-    return *p;
+    switch (s.type) {
+      case Type::F32: return get<float>(p);
+      case Type::F64: return get<double>(p);
+      case Type::I8: return get<int8_t>(p);
+      case Type::I16: return get<int16_t>(p);
+      case Type::U16: return get<uint16_t>(p);
+      case Type::I32: return get<int32_t>(p);
+      case Type::U32: return get<uint32_t>(p);
+      case Type::I64: return double(get<int64_t>(p));
+      case Type::U64: return double(get<uint64_t>(p));
+      default: return *p;
+    }
   }
   Vec3 vec(const Slot& s) const { return {float(read(s, 0)), float(read(s, 1)), float(read(s, 2))}; }
 };
@@ -62,6 +82,7 @@ struct Message {
 struct Topic {
   std::vector<std::pair<double, Message>> messages;
   std::string format;
+  Slot timestamp;
 };
 
 class Log {
@@ -100,7 +121,7 @@ class Log {
     if (layout == layouts_.end()) return {};
     size_t offset = 0;
     for (const auto& [field, f] : layout->second.fields) {
-      if (field == name) return baseSize(f.type) ? Slot{f.type, offset, f.count} : Slot{};
+      if (const Type type = baseType(f.type); field == name) return type == Type::None ? Slot{} : Slot{type, offset, f.count};
       const size_t size = sizeOf(f.type, 0);
       if (!size) return {};
       offset += size * f.count;
@@ -124,13 +145,22 @@ class Log {
       if (at + 3 + size > end) return;
       const uint8_t* p = bytes_.data() + at + 3;
       if (type == 'F') format({reinterpret_cast<const char*>(p), size});
-      if (type == 'A' && size > 3)
-        // Only the first instance of each topic, which is the one PX4 uses unless a sensor fails.
-        subscriptions_[get<uint16_t>(p + 1)] =
-            p[0] ? "" : std::string(reinterpret_cast<const char*>(p + 3), size - 3);
+      if (type == 'A' && size > 3) subscribe(get<uint16_t>(p + 1), p[0], {reinterpret_cast<const char*>(p + 3), size - 3});
       if (type == 'D' && size > 10) data(get<uint16_t>(p), {p + 2, size - 2});
       at += 3 + size;
     }
+  }
+
+  // Only the first instance of each topic, which is the one PX4 uses unless a sensor fails.
+  void subscribe(uint16_t id, uint8_t instance, const std::string& name) {
+    Topic* topic = nullptr;
+    if (!instance && kTopics.count(name)) {
+      topic = &topics_[name];
+      topic->format = name;
+      // Every logged topic starts with its timestamp, but older formats can place it elsewhere.
+      topic->timestamp = slot(*topic, "timestamp");
+    }
+    subscriptions_[id] = topic;
   }
 
   // "name:type field;type[3] field;"
@@ -155,13 +185,10 @@ class Log {
   }
 
   void data(uint16_t id, Message m) {
-    const auto it = subscriptions_.find(id);
-    if (it == subscriptions_.end() || it->second.empty()) return;
-    Topic& t = topics_[it->second];
-    t.format = it->second;
-    // Every logged topic starts with its timestamp, but older formats can place it elsewhere.
-    const double us = m.read(slot(t, "timestamp"));
-    if (!std::isnan(us)) t.messages.emplace_back(us / 1e6, m);
+    Topic* topic = subscriptions_[id];
+    if (!topic) return;
+    const double us = m.read(topic->timestamp);
+    if (!std::isnan(us)) topic->messages.emplace_back(us / 1e6, m);
   }
 
   // Nothing in a log is checksummed. One damaged time would otherwise stretch the whole flight.
@@ -177,7 +204,7 @@ class Log {
   }
 
   size_t sizeOf(const std::string& type, int depth) const {
-    if (const size_t size = baseSize(type)) return size;
+    if (const size_t size = width(baseType(type))) return size;
     const auto it = layouts_.find(type);
     if (it == layouts_.end() || depth > 4) return 0;
     size_t total = 0;
@@ -191,8 +218,8 @@ class Log {
 
   Bytes bytes_;
   std::map<std::string, Layout> layouts_;
-  std::map<uint16_t, std::string> subscriptions_;
   std::map<std::string, Topic> topics_;
+  std::vector<Topic*> subscriptions_ = std::vector<Topic*>(65536);  // by message ID, into topics_
 };
 
 // Position setpoints. The names changed over the years.
@@ -269,9 +296,9 @@ bool addLemniscate(Vehicle& v, const Lemniscate& shape) {
 }
 
 std::shared_ptr<Dataset> loadUlog(const std::string& path, std::string& error) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) { error = "Could not open " + path; return {}; }
-  Log log(Bytes{std::istreambuf_iterator<char>(in), {}});
+  Bytes bytes;
+  if (!readFile(path, bytes)) { error = "Could not open " + path; return {}; }
+  Log log(std::move(bytes));
   if (error = log.parse(); !error.empty()) return {};
 
   auto dataset = std::make_shared<Dataset>();

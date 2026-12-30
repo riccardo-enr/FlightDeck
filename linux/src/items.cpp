@@ -23,9 +23,20 @@ void drawCurve(QPainter* p, const fd::Curve& c, double from, double span, const 
   const auto x = [&](double t) { return r.left() + (t - from) / span * r.width(); };
   const auto y = [&](double v) { return r.bottom() - (v - low) / (high - low) * r.height(); };
   QPolygonF line;
-  p->setPen(pen);
+  // Qt draws lines one device pixel wide many times faster than thicker ones, so a thick line is
+  // several thin ones side by side.
+  const double scale = p->device()->devicePixelRatioF(), extra = std::max(0.0, pen.widthF() - 1 / scale);
+  const int passes = extra * scale < 0.1 ? 1 : std::max(2, int(std::lround(pen.widthF() * scale)));
+  QPen thin = pen;
+  thin.setWidthF(1);
+  thin.setCosmetic(true);
+  p->setPen(thin);
   const auto flush = [&] {
-    if (line.size() > 1) p->drawPolyline(line);
+    if (line.size() > 1)
+      for (int i = 0; i < passes; ++i) {
+        const double shift = passes == 1 ? 0 : extra * (double(i) / (passes - 1) - 0.5);
+        p->drawPolyline(line.translated(shift * 0.6, shift));
+      }
     line.clear();
   };
   double last = -1e18;

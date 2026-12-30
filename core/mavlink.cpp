@@ -1,7 +1,6 @@
 #include "mavlink.hpp"
 
 #include <cstring>
-#include <fstream>
 #include <iterator>
 
 namespace fd {
@@ -233,10 +232,10 @@ void MavDecoder::apply(const MavFrame& f, double t, Dataset& data) {
 }
 
 std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) { error = "Could not open " + path; return {}; }
-  const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
-  std::vector<std::pair<double, MavFrame>> packets;
+  std::vector<uint8_t> bytes;
+  if (!readFile(path, bytes)) { error = "Could not open " + path; return {}; }
+  struct Packet { double t; size_t at, size; };
+  std::vector<Packet> packets;  // where they are, because decoded frames need far more memory
   size_t at = 0;
   while (at + 8 + 2 < bytes.size()) {
     uint64_t us = 0;
@@ -249,22 +248,23 @@ std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error) {
     if (!total) { ++at; continue; }  // damaged: look for the next record
     if (total > left) break;         // cut off mid-record
     bool good = false;
-    MavParser().feed(p, total, [&](MavFrame&& f) {
+    MavParser().feed(p, total, [&](MavFrame&&) {
       good = true;
-      packets.emplace_back(double(us) / 1e6, std::move(f));
+      packets.push_back({double(us) / 1e6, at + 8, total});
     });
     at += good ? 8 + total : 1;
   }
   // The checksum does not cover the log's own timestamps. Drop any far from the rest, because one
   // damaged value would stretch the flight over centuries.
   std::vector<double> times;
-  for (const auto& [t, frame] : packets) times.push_back(t);
+  for (const Packet& p : packets) times.push_back(p.t);
   const auto middle = times.begin() + long(times.size() / 2);
   std::nth_element(times.begin(), middle, times.end());
   auto data = std::make_shared<Dataset>();
   MavDecoder decoder;
-  for (const auto& [t, frame] : packets)
-    if (std::abs(t - *middle) < 86400) decoder.apply(frame, t, *data);
+  for (const Packet& p : packets)
+    if (std::abs(p.t - *middle) < 86400)
+      MavParser().feed(bytes.data() + p.at, p.size, [&](MavFrame&& f) { decoder.apply(f, p.t, *data); });
   if (data->flying().empty()) { error = "No vehicle telemetry in " + path; return {}; }
   return data;
 }

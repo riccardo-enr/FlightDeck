@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <optional>
@@ -13,6 +14,9 @@
 #include <vector>
 
 namespace fd {
+
+// Reads a whole file. False if it cannot be opened.
+bool readFile(const std::string& path, std::vector<uint8_t>& bytes);
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 constexpr double kRadToDeg = 57.29577951308232;
@@ -115,6 +119,8 @@ struct Vehicle {
 
   // Interpolated reference. Empty where no reference is within half a second.
   std::optional<Vec3> referenceAt(double t) const;
+  // The same, but quick for many times in increasing order. Start `next` at 0.
+  std::optional<Vec3> referenceAt(double t, size_t& next) const;
   // Command rate over the trailing second, Hz.
   double frequencyAt(double t) const;
   bool has(Signal s) const;                // whether this vehicle ever reported it
