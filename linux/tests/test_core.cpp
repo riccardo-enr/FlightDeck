@@ -34,6 +34,30 @@ void errorsAndFrequency() {
   CHECK(std::isnan(v.frequencyAt(1002.5)));
 }
 
+void events() {
+  Dataset d;
+  for (long i = 0; i < 6000; ++i)
+    if (i < 3500 || i > 3800) addDemoTick(d, "", {}, 0, i);  // three seconds missing
+  Vehicle& v = d.vehicles[""];
+  v.status.add(60, {false, "LAND"});
+  int peaks = 0, solves = 0, gaps = 0;
+  double solve = 0;
+  for (const Event& e : findEvents(v)) {
+    if (e.kind == Event::SlowSolve) ++solves, solve = e.t;
+    if (e.kind == Event::ErrorPeak) {
+      ++peaks;
+      CHECK(e.t > solve && e.t < solve + 2);  // the overshoot follows
+    }
+    if (e.kind == Event::Gap) {
+      ++gaps;
+      CHECK(near(e.t, 34.99, 0.02));
+    }
+  }
+  CHECK(peaks == 3 && solves == 3 && gaps == 1);
+  CHECK(findEvents(v).back().label == "LAND");
+  CHECK(findEvents(Vehicle{}).empty());
+}
+
 void attitude() {
   const float h = std::sqrt(0.5f);
   CHECK(near(toEuler({h, h, 0, 0}).roll, 90, 0.01));
@@ -216,6 +240,7 @@ void lemniscate() {
 int main(int argc, char** argv) {
   CHECK(argc == 2);
   errorsAndFrequency();
+  events();
   attitude();
   matching();
   topicNames();

@@ -1,22 +1,34 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick3D
 import FlightDeck
 
 Rectangle {
     id: root
     property bool topView: false
+    property bool follow: false
     property var shown: [true, true, true, true]
+    readonly property var t: Session.telemetry
     readonly property var layers: [
-        { name: "Actual", color: "#38dbff" }, { name: "Reference", color: "#ffffff" },
-        { name: "Prediction", color: "#ffab30" }, { name: "MPPI samples", color: "#b45cff" }]
+        { name: "Actual", color: Theme.accent }, { name: "Reference", color: "#ffffff" },
+        { name: "Prediction", color: Theme.warm }, { name: "MPPI samples", color: Theme.violet }]
     property real yaw: 35
     property real tilt: -32
     property real distance: 17
     property vector3d target: Qt.vector3d(0, 2, 0)
 
-    radius: 16
-    color: "#0a1119"
+    radius: 12
+    color: Theme.surface
     clip: true
+
+    Connections {
+        target: Session
+        enabled: root.follow
+        function onFrameChanged() {
+            const pose = Session.pose(Session.vehicle)
+            if (pose.valid) root.target = pose.position
+        }
+    }
 
     component Track: Model {
         id: track
@@ -61,7 +73,7 @@ Rectangle {
                 source: "#Cube"
                 position: alongEast ? Qt.vector3d(0, 0, at) : Qt.vector3d(at, 0, 0)
                 scale: alongEast ? Qt.vector3d(0.4, 0.00004, 0.00016) : Qt.vector3d(0.00016, 0.00004, 0.4)
-                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: at % 5 ? "#15202b" : "#2b3d4e" }
+                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: at % 5 ? "#1a1f25" : "#323b45" }
             }
         }
         Repeater3D {
@@ -73,7 +85,7 @@ Rectangle {
                 scale: modelData.size.times(0.01) // built-in shapes are 100 units wide
                 eulerRotation.y: modelData.yaw
                 opacity: 0.55
-                materials: DefaultMaterial { diffuseColor: "#ffab30" }
+                materials: DefaultMaterial { diffuseColor: Theme.warm }
             }
         }
         Repeater3D {
@@ -83,7 +95,7 @@ Rectangle {
                 source: "#Sphere"
                 position: modelData
                 scale: Qt.vector3d(0.0022, 0.0022, 0.0022)
-                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: "#4fe8ab" }
+                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: Theme.good }
             }
         }
         Repeater3D {
@@ -98,9 +110,9 @@ Rectangle {
                     function onFrameChanged() { flyer.pose = Session.pose(flyer.index) }
                 }
                 Track { owner: flyer.index; layer: 1; tint: flyer.selected ? "#ffffff" : "#5d6a76"; thickness: 0.016 }
-                Track { owner: flyer.index; layer: 0; tint: flyer.selected ? "#38dbff" : "#2a7d91"; thickness: 0.032 }
-                Track { owner: flyer.index; layer: 2; tint: "#ffab30"; thickness: 0.026 }
-                Track { owner: flyer.index; layer: 3; tint: "#b45cff" }
+                Track { owner: flyer.index; layer: 0; tint: flyer.selected ? Theme.accent : "#2f7f99"; thickness: 0.032 }
+                Track { owner: flyer.index; layer: 2; tint: Theme.warm; thickness: 0.026 }
+                Track { owner: flyer.index; layer: 3; tint: Theme.violet }
                 Node {
                     visible: flyer.pose.valid
                     scale: Qt.vector3d(1.5, 1.5, 1.5)
@@ -113,7 +125,7 @@ Rectangle {
                     }
                     Model {
                         source: "#Cube"; position: Qt.vector3d(0, 0.02, -0.22); scale: Qt.vector3d(0.0005, 0.0004, 0.002)
-                        materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: "#ffab30" }
+                        materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: Theme.warm }
                     }
                     Repeater3D {
                         model: 4
@@ -122,12 +134,12 @@ Rectangle {
                             eulerRotation.y: 45 + index * 90
                             Model {
                                 source: "#Cube"; z: 0.17; scale: Qt.vector3d(0.0003, 0.0003, 0.0034)
-                                materials: DefaultMaterial { diffuseColor: "#91a6ba" }
+                                materials: DefaultMaterial { diffuseColor: Theme.muted }
                             }
                             Model {
                                 source: "#Cylinder"; z: 0.34; y: 0.04; scale: Qt.vector3d(0.0028, 0.0001, 0.0028)
                                 opacity: 0.7
-                                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: flyer.selected ? "#38dbff" : "#91a6ba" }
+                                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: flyer.selected ? Theme.accent : Theme.muted }
                             }
                         }
                     }
@@ -148,6 +160,7 @@ Rectangle {
             dragged = true
             last = Qt.point(mouse.x, mouse.y)
             if (mouse.buttons & Qt.RightButton || root.topView) {
+                root.follow = false
                 const scale = root.distance / height
                 root.target = root.target.minus(camera.right.times(dx * scale)).plus(camera.up.times(dy * scale))
             } else {
@@ -164,48 +177,78 @@ Rectangle {
     }
 
     Row {
-        anchors { left: parent.left; top: parent.top; margins: 12 }
-        spacing: 6
+        anchors { left: parent.left; top: parent.top; margins: 10 }
+        spacing: 4
         Repeater {
-            model: root.layers
-            Pill {
-                required property int index
-                required property var modelData
-                text: "● " + modelData.name
-                tint: root.shown[index] ? modelData.color : "#53616e"
-                onClicked: root.shown = root.shown.map((v, i) => i === index ? !v : v)
-                Accessible.name: (root.shown[index] ? "Hide " : "Show ") + modelData.name
+            model: Session.layers
+            AbstractButton {
+                id: key
+                required property int modelData
+                readonly property var entry: root.layers[modelData]
+                readonly property bool on: root.shown[modelData]
+                padding: 7
+                hoverEnabled: true
+                opacity: on ? 1 : 0.45
+                Accessible.name: (on ? "Hide " : "Show ") + entry.name
+                onClicked: root.shown = root.shown.map((v, i) => i === modelData ? !v : v)
+                contentItem: Row {
+                    spacing: 7
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 14; height: 3; radius: 2; color: key.entry.color }
+                    Text { text: key.entry.name; color: Theme.text; font { pixelSize: 13; strikeout: !key.on } }
+                }
+                background: Rectangle { radius: 7; color: key.hovered ? Theme.raised : "transparent"; border.width: key.visualFocus ? 2 : 0; border.color: Theme.accent }
             }
         }
     }
-    Pill {
-        anchors { right: parent.right; top: parent.top; margins: 12 }
-        text: root.topView ? "Orbit view" : "Top view"
-        tint: "#38dbff"
-        onClicked: root.topView = !root.topView
+    Row {
+        anchors { right: parent.right; top: parent.top; margins: 10 }
+        spacing: 4
+        Btn { text: "Follow"; quiet: true; checked: root.follow; tint: checked ? Theme.text : Theme.muted; onClicked: root.follow = !root.follow }
+        Btn { text: "Top view"; quiet: true; checked: root.topView; tint: checked ? Theme.text : Theme.muted; onClicked: root.topView = !root.topView }
+        Btn {
+            text: "Reset"
+            quiet: true
+            tint: Theme.muted
+            Accessible.name: "Reset the view"
+            onClicked: { root.follow = root.topView = false; root.yaw = 35; root.tilt = -32; root.distance = 17; root.target = Qt.vector3d(0, 2, 0) }
+        }
+    }
+
+    // Flight instruments over the scene, for the moment at the cursor.
+    Row {
+        anchors { left: parent.left; bottom: parent.bottom; margins: 14 }
+        spacing: 20
+        HorizonItem {
+            width: 128; height: 128
+            roll: root.t.roll ?? 0
+            pitch: root.t.pitch ?? 0
+            opacity: root.t.roll === undefined ? 0.25 : 1
+        }
+        Grid {
+            anchors.verticalCenter: parent.verticalCenter
+            columns: 3
+            columnSpacing: 24
+            rowSpacing: 10
+            Repeater {
+                model: [["Altitude", "altitude", 2, " m"], ["Speed", "speed", 2, " m/s"], ["Heading", "heading", 0, "°"],
+                        ["Roll", "roll", 1, "°"], ["Pitch", "pitch", 1, "°"]]
+                Column {
+                    required property var modelData
+                    readonly property var value: root.t[modelData[1]]
+                    width: 84
+                    Text { text: modelData[0]; color: Theme.muted; font.pixelSize: 12 }
+                    Mono {
+                        text: value === undefined ? "–" : Theme.fixed(modelData[1] === "heading" ? Math.round(value) % 360 : value, modelData[2]) + modelData[3]
+                        font.pixelSize: 17
+                    }
+                }
+            }
+        }
     }
     Text {
-        anchors { left: parent.left; bottom: parent.bottom; margins: 14 }
-        text: "Click a path to jump to that moment"
-        color: "#91a6ba"
+        anchors { right: parent.right; bottom: parent.bottom; margins: 14 }
+        text: "Click the path to jump there"
+        color: Theme.muted
         font.pixelSize: 12
-        visible: Session.vehicles.length > 0
-    }
-    Column {
-        anchors.centerIn: parent
-        spacing: 8
-        visible: Session.vehicles.length === 0
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "Waiting for a vehicle"
-            color: "white"
-            font { pixelSize: 20; bold: true }
-        }
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Session.source === "mavlink" ? "Listening for MAVLink over UDP" : "Listening for PX4 topics on ROS 2"
-            color: "#91a6ba"
-            font.pixelSize: 14
-        }
     }
 }

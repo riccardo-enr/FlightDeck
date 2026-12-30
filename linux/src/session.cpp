@@ -141,6 +141,7 @@ void Session::setRun(int index) {
   obstacleRevision_ = waypointRevision_ = 0;
   refreshVehicles();
   // Vehicles appear one by one, so a replay opens where the shown vehicle has a position.
+  refreshOverview();
   cursor_ = live() ? end() : current() && !current()->odometry.empty() ? current()->odometry.t.front() : start();
   viewStart_ = start();
   place();
@@ -152,6 +153,7 @@ void Session::setRun(int index) {
 void Session::setVehicle(int index) {
   if (index == vehicle_ || index < 0 || index >= vehicleNames_.size()) return;
   vehicle_ = index;
+  refreshOverview();
   emit viewChanged();
   emit frameChanged();
 }
@@ -201,6 +203,7 @@ void Session::refreshVehicles() {
   vehicle_ = std::max(0, int(names.indexOf(selected)));
   emit vehiclesChanged();
   emit viewChanged();
+  refreshOverview();
 }
 
 void Session::tick() {
@@ -223,6 +226,8 @@ void Session::tick() {
   feed.trim(feed.end() - kLiveHistory);
 
   refreshVehicles();
+  // Scanning a long flight is too slow for every frame, so a live one is rescanned each second.
+  if (live() && end() - overviewAt_ >= 1) refreshOverview();
   if (const size_t n = data().obstacles.size(); n != obstacleRevision_) {
     obstacleRevision_ = n;
     emit obstaclesChanged();
@@ -235,7 +240,7 @@ void Session::tick() {
     if (playing_) cursor_ = end();
     place();
   } else if (playing_) {
-    cursor_ += elapsed;
+    cursor_ += elapsed * speed_;
     if (cursor_ >= end()) {
       playing_ = false;
       emit viewChanged();
@@ -295,9 +300,6 @@ QVariantMap Session::telemetry() const {
   if (const auto* e = v->estimatorOk.at(t, 5)) m["estimator"] = bool(*e);
   if (const auto* r = v->roundTripMs.at(t, 5)) m["link"] = QString("%1 ms round trip").arg(*r, 0, 'f', 1);
   if (const auto* p = v->packetLoss.at(t, 5)) m["link"] = QString("%1% loss").arg(*p, 0, 'f', 1);
-  QVariantList values;
-  for (int s = 0; s < fd::kSignalCount; ++s) values << v->value(fd::Signal(s), t);
-  m["values"] = values;
   const bool chosen = hasSegment();
   const fd::Stats stats = fd::segmentStats(*v, chosen ? segment_.first : viewStart_,
                                            chosen ? segment_.second : viewStart_ + window_);
@@ -314,6 +316,76 @@ QVariantList Session::signalNames() const {
     list << QVariantMap{{"name", QString::fromUtf8(i.name)}, {"unit", QString::fromUtf8(i.unit)}};
   }
   return list;
+}
+
+void Session::refreshOverview() {
+  overview_ = {};
+  events_.clear();
+  overviewAt_ = end();
+  if (const fd::Vehicle* v = current()) {
+    if (v->has(fd::Signal::TrackingError)) overview_ = v->curve(fd::Signal::TrackingError, v->start(), v->end());
+    else
+      for (size_t i = 0; i < v->odometry.size(); ++i) {
+        overview_.t.push_back(v->odometry.t[i]);
+        overview_.v.push_back(-v->odometry.v[i].position.z);
+      }
+    events_ = fd::findEvents(*v);
+  }
+  emit overviewChanged();
+}
+
+void Session::setHover(double t) {
+  if (t == hover_ || (std::isnan(t) && std::isnan(hover_))) return;
+  hover_ = t;
+  emit hoverChanged();
+}
+
+void Session::setSpeed(double speed) {
+  speed_ = speed;
+  emit viewChanged();
+}
+
+double Session::valueAt(int signal) const {
+  const fd::Vehicle* v = current();
+  return v && signal >= 0 && signal < fd::kSignalCount
+             ? v->value(fd::Signal(signal), std::isnan(hover_) ? cursor_ : hover_) : fd::kNaN;
+}
+
+QVariantList Session::available() const {
+  QVariantList list;
+  if (const fd::Vehicle* v = current())
+    for (int s = 0; s < fd::kSignalCount; ++s)
+      if (v->has(fd::Signal(s))) list << s;
+  return list;
+}
+
+QVariantList Session::layers() const {
+  QVariantList list;
+  if (const fd::Vehicle* v = current()) {
+    if (!v->odometry.empty()) list << 0;
+    if (!v->reference.empty() || !v->referencePath.empty()) list << 1;
+    if (!v->prediction.empty()) list << 2;
+    if (!v->samples.empty()) list << 3;
+  }
+  return list;
+}
+
+QVariantList Session::events() const {
+  QVariantList list;
+  for (const fd::Event& e : events_)
+    list << QVariantMap{{"kind", int(e.kind)}, {"t", e.t}, {"label", QString::fromStdString(e.label)}};
+  return list;
+}
+
+void Session::closeRun(int index) {
+  if (index < 1 || index >= int(runs_.size())) return;
+  clearComparison();
+  const bool shown = index == run_;
+  if (shown) setRun(0);
+  runs_.erase(runs_.begin() + index);
+  if (run_ > index) --run_;
+  emit runsChanged();
+  emit viewChanged();
 }
 
 QVariantList Session::obstacles() const {

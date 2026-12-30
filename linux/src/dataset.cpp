@@ -87,6 +87,15 @@ double Vehicle::frequencyAt(double t) const {
   return double(n - 1) / (t - *(last - 1) > 2 * period ? t - *first : span);
 }
 
+bool Vehicle::has(Signal s) const {
+  if (s == Signal::TrackingError) return !reference.empty() && !odometry.empty();
+  if (isRate(s)) return !attitude.empty();
+  if (s == Signal::Thrust) return !command.empty();
+  if (s == Signal::SolverTime) return !solverMs.empty();
+  if (s == Signal::Frequency) return !commandsAreSampled && !(command.empty() && accelerationCommand.empty());
+  return !force.empty();
+}
+
 double Vehicle::value(Signal s, double t) const {
   if (s == Signal::TrackingError) {
     const auto* o = odometry.at(t);

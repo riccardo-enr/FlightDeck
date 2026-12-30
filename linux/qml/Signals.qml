@@ -1,0 +1,149 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import FlightDeck
+
+Rectangle {
+    id: root
+    readonly property var t: Session.telemetry
+    property var chosen: [0, 1, 4, 5, 8, 9]
+    // Signals this vehicle never reported would only take space from the others.
+    readonly property var plots: chosen.filter(s => Session.available.includes(s))
+    radius: 12
+    color: Theme.surface
+
+    ColumnLayout {
+        anchors { fill: parent; margins: 14 }
+        spacing: 8
+
+        RowLayout {
+            spacing: 26
+            component Figure: ColumnLayout {
+                property string label
+                property string value
+                property color tint: Theme.text
+                spacing: 1
+                Text { text: label; color: Theme.muted; font.pixelSize: 12 }
+                Mono { text: value; color: tint; font.pixelSize: 22 }
+            }
+            Figure { label: "Tracking RMSE"; value: Theme.fixed(root.t.rmse, 1) + " cm" }
+            Figure { label: "Peak error"; value: Theme.fixed(root.t.peak, 1) + " cm" }
+            Btn {
+                text: "Go to peak"
+                enabled: !isNaN(root.t.peakTime ?? NaN)
+                onClicked: { Session.playing = false; Session.cursor = root.t.peakTime }
+            }
+            Item { Layout.fillWidth: true }
+            Btn {
+                text: "Signals ▾"
+                onClicked: menu.open()
+                Popup {
+                    id: menu
+                    y: parent.height + 4
+                    x: parent.width - width
+                    padding: 5
+                    background: Rectangle { radius: 9; color: Theme.raised; border.color: Theme.line }
+                    contentItem: Column {
+                        Repeater {
+                            model: Session.signalNames
+                            CheckBox {
+                                id: box
+                                required property int index
+                                required property var modelData
+                                readonly property bool present: Session.available.includes(index)
+                                width: 236
+                                height: 30
+                                text: modelData.name
+                                enabled: present
+                                checked: root.chosen.includes(index)
+                                onToggled: root.chosen = checked ? root.chosen.concat(index).sort((a, b) => a - b)
+                                                                 : root.chosen.filter(s => s !== index)
+                                indicator: Rectangle {
+                                    x: 8; anchors.verticalCenter: parent.verticalCenter
+                                    width: 16; height: 16; radius: 4
+                                    color: box.checked && box.present ? Theme.accent : "transparent"
+                                    border.color: box.visualFocus ? Theme.text : Theme.muted
+                                    border.width: box.checked && box.present ? 0 : 1
+                                    Text { anchors.centerIn: parent; visible: box.checked && box.present; text: "✓"; color: Theme.back; font { pixelSize: 12; bold: true } }
+                                }
+                                contentItem: Text {
+                                    leftPadding: 30
+                                    text: box.text + (box.present ? "" : "  (no data)")
+                                    color: box.present ? Theme.text : Theme.muted
+                                    font.pixelSize: 13
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                background: Rectangle { radius: 5; color: box.hovered ? "#2a323c" : "transparent" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        RowLayout {
+            Layout.preferredHeight: 24
+            Text {
+                Layout.fillWidth: true
+                color: Theme.muted
+                font.pixelSize: 12
+                elide: Text.ElideRight
+                text: Session.hasSegment
+                      ? "Measured over the " + (Session.segmentEnd - Session.segmentStart).toFixed(1) + " s you selected"
+                      : "Measured over the time shown. Drag across a plot to select a part."
+            }
+            Btn { visible: Session.hasSegment; implicitHeight: 24; text: "Clear selection"; quiet: true; tint: Theme.accent; onClicked: Session.setSegment(0, 0) }
+        }
+
+        Repeater {
+            model: root.plots
+            ColumnLayout {
+                id: plot
+                required property int modelData
+                readonly property var info: Session.signalNames[modelData]
+                property real shown: Session.valueAt(modelData)
+                spacing: 0
+                Connections {
+                    target: Session
+                    function onFrameChanged() { plot.shown = Session.valueAt(plot.modelData) }
+                    function onHoverChanged() { plot.shown = Session.valueAt(plot.modelData) }
+                }
+                RowLayout {
+                    Text { text: plot.info.name; color: Theme.text; font.pixelSize: 12; Layout.fillWidth: true }
+                    Mono { text: Theme.fixed(plot.shown, 1) + " " + plot.info.unit; color: isNaN(Session.hover) ? Theme.accent : Theme.muted }
+                }
+                PlotItem {
+                    id: item
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    signalIndex: plot.modelData
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.CrossCursor
+                        property real from
+                        property bool dragging: false
+                        preventStealing: true
+                        onPressed: mouse => { from = mouse.x; dragging = false; Session.playing = false }
+                        onPositionChanged: mouse => {
+                            Session.hover = item.timeAt(mouse.x)
+                            if (!pressed) return
+                            if (Math.abs(mouse.x - from) > 5) dragging = true
+                            if (dragging) Session.setSegment(item.timeAt(from), item.timeAt(mouse.x))
+                        }
+                        onReleased: mouse => { if (!dragging) Session.cursor = item.timeAt(mouse.x) }
+                        onExited: Session.hover = NaN
+                    }
+                }
+            }
+        }
+        Text {
+            visible: root.plots.length === 0
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            text: "Choose a signal to plot"
+            color: Theme.muted
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+}

@@ -22,13 +22,15 @@ target_include_directories(flightdeck_core PUBLIC src)
 target_link_libraries(flightdeck_core PUBLIC Threads::Threads)
 
 qt_add_executable(flightdeck src/main.cpp)
+set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(flightdeck
   URI FlightDeck
   VERSION 1.0
   RESOURCE_PREFIX /qt/qml
   SOURCES src/session.hpp src/session.cpp src/items.hpp src/items.cpp
-  QML_FILES qml/Main.qml qml/FlightPage.qml qml/ComparePage.qml qml/Scene.qml qml/Transport.qml
-            qml/Pill.qml qml/Choice.qml qml/Mono.qml
+  QML_FILES qml/Theme.qml qml/Main.qml qml/Sidebar.qml qml/StatusBar.qml qml/FlightPage.qml
+            qml/Scene.qml qml/Signals.qml qml/Timeline.qml qml/ComparePage.qml qml/Welcome.qml
+            qml/Btn.qml qml/Choice.qml qml/Mono.qml
   RESOURCES packaging/flightdeck.svg)
 target_include_directories(flightdeck PRIVATE src)
 target_link_libraries(flightdeck PRIVATE flightdeck_core

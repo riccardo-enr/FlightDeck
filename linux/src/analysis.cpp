@@ -1,5 +1,6 @@
 #include "analysis.hpp"
 
+#include <cstdio>
 #include <fstream>
 #include <iomanip>
 
@@ -84,6 +85,54 @@ Stats segmentStats(const Vehicle& v, double from, double to) {
     if (!std::isnan(hz)) sum += hz, ++n;
   if (n) s.frequencyMean = sum / double(n);
   return s;
+}
+
+namespace {
+// The highest point of each stretch above the threshold. Stretches under a second apart are one.
+void addPeaks(std::vector<Event>& events, const Curve& c, Event::Kind kind, const char* name,
+              const char* unit, double factor, double margin) {
+  std::vector<double> values;
+  for (double v : c.v) if (!std::isnan(v)) values.push_back(v);
+  if (values.size() < 20) return;
+  std::nth_element(values.begin(), values.begin() + long(values.size() / 2), values.end());
+  const double median = values[values.size() / 2], threshold = std::max(median * factor, median + margin);
+  std::vector<std::pair<double, double>> peaks;  // value, time
+  double lastAbove = -1e18;
+  for (size_t i = 0; i < c.t.size(); ++i) {
+    if (!(c.v[i] > threshold)) continue;
+    if (c.t[i] - lastAbove > 1) peaks.emplace_back(c.v[i], c.t[i]);
+    else if (c.v[i] > peaks.back().first) peaks.back() = {c.v[i], c.t[i]};
+    lastAbove = c.t[i];
+  }
+  std::sort(peaks.rbegin(), peaks.rend());
+  if (peaks.size() > 6) peaks.resize(6);
+  for (const auto& [value, t] : peaks) {
+    char text[64];
+    std::snprintf(text, sizeof text, "%s %.*f %s", name, value < 10 ? 1 : 0, value, unit);
+    events.push_back({kind, t, text});
+  }
+}
+}  // namespace
+
+std::vector<Event> findEvents(const Vehicle& v) {
+  std::vector<Event> events;
+  if (!v.flying()) return events;
+  addPeaks(events, v.curve(Signal::TrackingError, v.start(), v.end()), Event::ErrorPeak, "Error peak", "cm", 2.5, 5);
+  addPeaks(events, v.curve(Signal::SolverTime, v.start(), v.end()), Event::SlowSolve, "Slow solve", "ms", 1.6, 2);
+  for (size_t i = 1; i < v.status.size(); ++i) {
+    const Status &before = v.status.v[i - 1], &now = v.status.v[i];
+    if (now.armed != before.armed) events.push_back({Event::Mode, v.status.t[i], now.armed ? "Armed" : "Disarmed"});
+    if (now.mode != before.mode) events.push_back({Event::Mode, v.status.t[i], now.mode});
+  }
+  const auto& times = v.odometry.t;
+  for (size_t i = 1; i < times.size(); ++i)
+    if (times[i] - times[i - 1] > 1) {
+      char text[64];
+      std::snprintf(text, sizeof text, "No position for %.1f s", times[i] - times[i - 1]);
+      events.push_back({Event::Gap, times[i - 1], text});
+    }
+  std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+  return events;
 }
 
 MatchResult matchSegment(const Vehicle& a, double from, double to, const Vehicle& b) {

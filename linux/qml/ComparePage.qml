@@ -6,106 +6,155 @@ import FlightDeck
 ColumnLayout {
     id: root
     property bool active: false
+    signal openRequested()
     readonly property var result: Session.comparison
     readonly property bool ready: result.a !== undefined
+    // Name, unit, and whether a lower value is better.
     readonly property var rows: [
-        ["Tracking RMSE", "cm"], ["Horizontal RMSE", "cm"], ["Vertical RMSE", "cm"], ["Peak error", "cm"],
-        ["Mean solver time", "ms"], ["Peak solver time", "ms"], ["Controller frequency", "Hz"]]
-    spacing: 12
+        ["Tracking RMSE", "cm", true], ["Horizontal RMSE", "cm", true], ["Vertical RMSE", "cm", true], ["Peak error", "cm", true],
+        ["Mean solver time", "ms", true], ["Peak solver time", "ms", true], ["Controller frequency", "Hz", false]]
+    spacing: 14
 
-    function run() { Session.compare(runA.currentIndex, vehicleA.currentIndex, runB.currentIndex, vehicleB.currentIndex) }
-    function fixed(v) { return v === undefined || isNaN(v) ? "—" : v.toFixed(1) }
+    function run() {
+        if (runA.currentIndex >= 0 && runB.currentIndex >= 0)
+            Session.compare(runA.currentIndex, vehicleA.currentIndex, runB.currentIndex, vehicleB.currentIndex)
+    }
     function reset() {
         runA.currentIndex = Session.run
-        runB.currentIndex = Session.runs.length < 2 ? -1 : Session.run === 0 ? Session.runs.length - 1 : Session.run - 1
-        if (Session.runs.length > 1) run()
+        vehicleA.currentIndex = Session.vehicle
+        runB.currentIndex = Session.runs.length < 2 ? -1 : Session.run === Session.runs.length - 1 ? Session.run - 1 : Session.runs.length - 1
+        run()
+    }
+    function headline() {
+        const a = result.a[0], b = result.b[0]
+        if (isNaN(a) || isNaN(b)) return "Matched, but there is no tracking error to compare"
+        if (Math.abs(a - b) < 0.05) return "Both runs track equally well"
+        const better = a < b ? "A" : "B"
+        return better + " tracks better: " + Math.min(a, b).toFixed(1) + " cm RMSE against " + Math.max(a, b).toFixed(1) + " cm"
     }
     onActiveChanged: if (active) reset()
 
     component VehicleChoice: Choice {
         property int run: -1
-        enabled: count > 1
         implicitWidth: 130
+        visible: count > 1
         model: Session.runs.length && Session.vehicles.length >= 0 ? Session.vehiclesOf(run) : []
+        onActivated: root.run()
+    }
+    component Tag: Rectangle {
+        property alias text: letter.text
+        property color tint
+        implicitWidth: 26; implicitHeight: 26; radius: 6
+        color: tint
+        Text { id: letter; anchors.centerIn: parent; color: Theme.back; font { pixelSize: 14; bold: true } }
+    }
+
+    // Rows, because a RowLayout does not make room when a vehicle selector appears.
+    Item {
+        Layout.fillWidth: true
+        implicitHeight: 32
+        Row {
+            spacing: 24
+            Row {
+                spacing: 8
+                Tag { text: "A"; tint: Theme.accent; anchors.verticalCenter: parent.verticalCenter }
+                Choice { id: runA; model: Session.runs; Accessible.name: "Run A"; onActivated: root.run() }
+                VehicleChoice { id: vehicleA; run: runA.currentIndex; Accessible.name: "Vehicle A" }
+            }
+            Row {
+                spacing: 8
+                Tag { text: "B"; tint: Theme.warm; anchors.verticalCenter: parent.verticalCenter }
+                Choice { id: runB; model: Session.runs; Accessible.name: "Run B"; onActivated: root.run() }
+                VehicleChoice { id: vehicleB; run: runB.currentIndex; Accessible.name: "Vehicle B" }
+            }
+        }
+        Row {
+            anchors.right: parent.right
+            spacing: 8
+            Btn { text: "Open…"; onClicked: root.openRequested() }
+            Btn { text: "Compare again"; visible: Session.live; onClicked: root.run() }
+        }
+    }
+
+    ColumnLayout {
+        spacing: 5
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: root.result.error ? Theme.warm : Theme.text
+            font { pixelSize: 22; bold: true }
+            text: root.ready ? root.headline() : root.result.error ? root.result.error : "Open a second run to compare"
+        }
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: Theme.muted
+            font.pixelSize: 13
+            text: root.ready ? root.result.duration.toFixed(1) + " s of the same reference, from " + Theme.clock(root.result.startA)
+                    + " in A and " + Theme.clock(root.result.startB) + " in B. The references differ by " + root.result.residual.toFixed(1) + " cm on average."
+                : "FlightDeck takes the part of run A selected on the Flight page, or the part shown there, and finds where run B follows the same reference."
+        }
     }
 
     RowLayout {
-        spacing: 8
-        Mono { text: "A"; color: "#38dbff"; font.pixelSize: 16 }
-        Choice { id: runA; model: Session.runs; implicitWidth: 240; Accessible.name: "Run A" }
-        VehicleChoice { id: vehicleA; run: runA.currentIndex; Accessible.name: "Vehicle A" }
-        Item { width: 12 }
-        Mono { text: "B"; color: "#ffab30"; font.pixelSize: 16 }
-        Choice { id: runB; model: Session.runs; implicitWidth: 240; Accessible.name: "Run B" }
-        VehicleChoice { id: vehicleB; run: runB.currentIndex; Accessible.name: "Vehicle B" }
-        Item { width: 12 }
-        Pill { text: "Compare"; tint: "#38dbff"; checked: true; enabled: runB.currentIndex >= 0; onClicked: root.run() }
-        Item { Layout.fillWidth: true }
-    }
-
-    Text {
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        color: root.result.error ? "#ffab30" : "#91a6ba"
-        font.pixelSize: 14
-        text: root.result.error ? root.result.error
-            : root.ready ? root.result.duration.toFixed(1) + " s of the same reference, from " + root.result.startA.toFixed(1)
-                + " s in A and " + root.result.startB.toFixed(1) + " s in B. The two references differ by "
-                + root.result.residual.toFixed(1) + " cm on average."
-            : Session.runs.length < 2 ? "Open a recording to compare it with this run."
-            : "FlightDeck finds where run B follows the segment selected in run A."
-    }
-
-    Rectangle {
         visible: root.ready
-        Layout.fillWidth: true
-        implicitHeight: table.implicitHeight + 32
-        radius: 16
-        color: "#111821"
-        ColumnLayout {
-            id: table
-            anchors { fill: parent; margins: 16 }
-            spacing: 10
-            RowLayout {
-                Text { text: "Metric"; color: "#91a6ba"; font.pixelSize: 13; Layout.fillWidth: true }
-                Repeater {
-                    model: [["A", "#38dbff"], ["B", "#ffab30"], ["B − A", "#91a6ba"]]
-                    Mono { required property var modelData; text: modelData[0]; color: modelData[1]; Layout.preferredWidth: 130; horizontalAlignment: Text.AlignRight }
-                }
-            }
-            Repeater {
-                model: root.ready ? root.rows : []
+        spacing: 12
+        Layout.fillHeight: true
+        Rectangle {
+            Layout.preferredWidth: 470
+            Layout.fillHeight: true
+            radius: 12
+            color: Theme.surface
+            ColumnLayout {
+                anchors { fill: parent; margins: 16 }
+                spacing: 0
                 RowLayout {
-                    id: row
-                    required property int index
-                    required property var modelData
-                    readonly property real a: root.result.a ? root.result.a[index] : NaN
-                    readonly property real b: root.result.b ? root.result.b[index] : NaN
-                    Text { text: row.modelData[0]; color: "white"; font.pixelSize: 15; Layout.fillWidth: true }
+                    Item { Layout.fillWidth: true }
                     Repeater {
-                        model: [root.fixed(row.a), root.fixed(row.b), (row.b - row.a > 0 ? "+" : "") + root.fixed(row.b - row.a)]
-                        Mono {
-                            required property string modelData
-                            text: modelData === "—" ? modelData : modelData + " " + row.modelData[1]
-                            font.pixelSize: 15
-                            Layout.preferredWidth: 130
-                            horizontalAlignment: Text.AlignRight
+                        model: [["A", Theme.accent], ["B", Theme.warm], ["B − A", Theme.muted]]
+                        Mono { required property var modelData; text: modelData[0]; color: modelData[1]; font.pixelSize: 13; Layout.preferredWidth: 92; horizontalAlignment: Text.AlignRight }
+                    }
+                }
+                Repeater {
+                    model: root.ready ? root.rows : []
+                    ColumnLayout {
+                        id: row
+                        required property int index
+                        required property var modelData
+                        readonly property real a: root.result.a ? root.result.a[index] : NaN
+                        readonly property real b: root.result.b ? root.result.b[index] : NaN
+                        readonly property real change: b - a
+                        readonly property bool same: isNaN(change) || Math.abs(change) < 0.05
+                        spacing: 0
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line; Layout.topMargin: 9; Layout.bottomMargin: 9 }
+                        RowLayout {
+                            Text { text: row.modelData[0]; color: Theme.text; font.pixelSize: 13; Layout.fillWidth: true }
+                            Mono { text: Theme.fixed(row.a, 1); font.pixelSize: 14; Layout.preferredWidth: 92; horizontalAlignment: Text.AlignRight }
+                            Mono { text: Theme.fixed(row.b, 1); font.pixelSize: 14; Layout.preferredWidth: 92; horizontalAlignment: Text.AlignRight }
+                            Mono {
+                                text: isNaN(row.change) ? "–" : (row.same ? "0.0" : (row.change > 0 ? "+" : "") + row.change.toFixed(1)) + " " + row.modelData[1]
+                                color: row.same ? Theme.muted : (row.change < 0) === row.modelData[2] ? Theme.good : Theme.bad
+                                font.pixelSize: 14
+                                Layout.preferredWidth: 92
+                                horizontalAlignment: Text.AlignRight
+                            }
                         }
                     }
                 }
+                Item { Layout.fillHeight: true }
+                Text { text: "Green means B is better."; color: Theme.muted; font.pixelSize: 12 }
             }
         }
-    }
-    Rectangle {
-        visible: root.ready
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        radius: 16
-        color: "#111821"
-        ColumnLayout {
-            anchors { fill: parent; margins: 16 }
-            Text { text: "Tracking error over the segment, cm"; color: "white"; font.pixelSize: 14 }
-            PlotItem { signalIndex: -1; Layout.fillWidth: true; Layout.fillHeight: true }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: 12
+            color: Theme.surface
+            ColumnLayout {
+                anchors { fill: parent; margins: 16 }
+                Text { text: "Tracking error over the matched part, cm"; color: Theme.text; font.pixelSize: 13 }
+                PlotItem { signalIndex: -1; Layout.fillWidth: true; Layout.fillHeight: true }
+            }
         }
     }
     Item { visible: !root.ready; Layout.fillHeight: true }

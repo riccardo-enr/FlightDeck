@@ -52,6 +52,13 @@ class Session : public QObject {
   Q_PROPERTY(bool hasSegment READ hasSegment NOTIFY frameChanged)
   Q_PROPERTY(QVariantMap telemetry READ telemetry NOTIFY frameChanged)
   Q_PROPERTY(QVariantList signalNames READ signalNames CONSTANT)
+  // Indexes of the signals and scene layers that the shown vehicle has data for.
+  Q_PROPERTY(QVariantList available READ available NOTIFY overviewChanged)
+  Q_PROPERTY(QVariantList layers READ layers NOTIFY overviewChanged)
+  Q_PROPERTY(QVariantList events READ events NOTIFY overviewChanged)
+  Q_PROPERTY(double hover READ hover WRITE setHover NOTIFY hoverChanged)
+  Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY viewChanged)
+  Q_PROPERTY(int mavlinkPort READ mavlinkPort CONSTANT)
   Q_PROPERTY(QVariantList obstacles READ obstacles NOTIFY obstaclesChanged)
   Q_PROPERTY(QVariantList waypoints READ waypoints NOTIFY waypointsChanged)
   Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
@@ -89,6 +96,14 @@ class Session : public QObject {
   double segmentEnd() const { return segment_.second; }
   QVariantMap telemetry() const;
   QVariantList signalNames() const;
+  QVariantList available() const;
+  QVariantList layers() const;
+  QVariantList events() const;
+  double hover() const { return hover_; }
+  void setHover(double t);
+  double speed() const { return speed_; }
+  void setSpeed(double speed);
+  int mavlinkPort() const { return options_.mavlinkPort; }
   QVariantList obstacles() const;
   QVariantList waypoints() const;
   bool recording() const { return !recordingPath_.isEmpty(); }
@@ -98,9 +113,11 @@ class Session : public QObject {
   QVariantMap comparison() const { return comparison_; }
 
   Q_INVOKABLE void open(const QUrl& file);
+  Q_INVOKABLE void closeRun(int index);
   Q_INVOKABLE void toggleRecording();
   Q_INVOKABLE void exportSegment(const QUrl& file);
   Q_INVOKABLE void setSegment(double from, double to);
+  Q_INVOKABLE double valueAt(int signal) const;  // at the pointer, or else at the cursor
   Q_INVOKABLE QStringList vehiclesOf(int run) const;
   Q_INVOKABLE void compare(int runA, int vehicleA, int runB, int vehicleB);
   Q_INVOKABLE void clearComparison();
@@ -113,9 +130,14 @@ class Session : public QObject {
   const fd::Vehicle* vehicleAt(int index) const;
   const fd::Vehicle* current() const { return vehicleAt(vehicle_); }
   fd::Vec3 offset(int vehicle) const;
+  // Tracking error over the whole run, or altitude when there is no reference.
+  const fd::Curve& overview() const { return overview_; }
+  const std::vector<fd::Event>& eventList() const { return events_; }
   const std::pair<fd::Curve, fd::Curve>& comparisonCurves() const { return comparisonCurves_; }
 
  signals:
+  void overviewChanged();
+  void hoverChanged();
   void runsChanged();
   void vehiclesChanged();
   void viewChanged();
@@ -133,6 +155,7 @@ class Session : public QObject {
   void tick();
   void place();  // keeps the cursor inside the data and the window around the cursor
   void refreshVehicles();
+  void refreshOverview();
   void stopRecording();
   void readConfig(const QString& path);
   void say(const QString& text);
@@ -149,6 +172,9 @@ class Session : public QObject {
   double cursor_ = 0, viewStart_ = 0, window_ = 20;
   std::pair<double, double> segment_{0, 0};
   size_t obstacleRevision_ = 0, waypointRevision_ = 0;
+  fd::Curve overview_;
+  std::vector<fd::Event> events_;
+  double overviewAt_ = 0, hover_ = fd::kNaN, speed_ = 1;
   QVariantMap comparison_;
   std::pair<fd::Curve, fd::Curve> comparisonCurves_;
 

@@ -15,6 +15,15 @@ struct Stats {
 // Error is |position - reference| at each odometry sample.
 Stats segmentStats(const Vehicle& v, double from, double to);
 
+// A moment worth looking at, found automatically.
+struct Event {
+  enum Kind { ErrorPeak, SlowSolve, Mode, Gap } kind;
+  double t = 0;
+  std::string label;
+};
+// In time order. Peaks are the worst few that stand well above the flight's median.
+std::vector<Event> findEvents(const Vehicle& v);
+
 struct Match {
   double offset = 0;    // add to a time in run A to get the matching time in run B
   double residual = 0;  // mean distance between the two references, metres

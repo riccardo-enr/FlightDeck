@@ -4,7 +4,8 @@
 #include <QPainterPath>
 
 namespace {
-const QColor kIce("#38dbff"), kDim("#91a6ba"), kPanel("#111821"), kAmber("#ffab30");
+// Keep in step with Theme.qml.
+const QColor kIce("#4cc9f0"), kDim("#8b95a1"), kLine("#262c34"), kAmber("#ffb224"), kViolet("#b48cff");
 constexpr double kAxisWidth = 46;
 
 Session* session() { return Session::create(nullptr, nullptr); }
@@ -54,6 +55,7 @@ PlotItem::PlotItem(QQuickItem* parent) : QQuickPaintedItem(parent) {
   connect(session(), &Session::frameChanged, this, redraw);
   connect(session(), &Session::viewChanged, this, redraw);
   connect(session(), &Session::comparisonChanged, this, redraw);
+  connect(session(), &Session::hoverChanged, this, redraw);
 }
 
 double PlotItem::plotWidth() const { return std::max(1.0, width() - kAxisWidth - 16); }
@@ -97,8 +99,7 @@ void PlotItem::paint(QPainter* p) {
     p->fillRect(QRectF(QPointF(x(s.segmentStart()), r.top()), QPointF(x(s.segmentEnd()), r.bottom())), shade);
   }
   p->setFont(mono(10));
-  QColor grid = kDim;
-  grid.setAlpha(45);
+  const QColor grid = kLine;
   for (int i = 0; i <= 2; ++i) {
     const double y = r.bottom() - r.height() * i / 2, value = low + (high - low) * i / 2;
     p->setPen(grid);
@@ -131,7 +132,49 @@ void PlotItem::paint(QPainter* p) {
     const double x = r.left() + (s.cursor() - from) / span * r.width();
     p->setPen(QPen(Qt::white, 1));
     p->drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()));
+    if (const double h = r.left() + (s.hover() - from) / span * r.width(); h >= r.left() && h <= r.right()) {
+      p->setPen(QPen(kDim, 1, Qt::DotLine));
+      p->drawLine(QPointF(h, r.top()), QPointF(h, r.bottom()));
+    }
   }
+}
+
+TimelineItem::TimelineItem(QQuickItem* parent) : QQuickPaintedItem(parent) {
+  setAntialiasing(true);
+  const auto redraw = [this] { update(); };
+  connect(session(), &Session::frameChanged, this, redraw);
+  connect(session(), &Session::overviewChanged, this, redraw);
+}
+
+double TimelineItem::timeAt(double x) const {
+  return session()->start() + std::clamp(x / std::max(1.0, width()), 0.0, 1.0) * (session()->end() - session()->start());
+}
+
+void TimelineItem::paint(QPainter* p) {
+  const Session& s = *session();
+  const double from = s.start(), span = std::max(0.001, s.end() - from);
+  const auto x = [&](double t) { return std::clamp((t - from) / span, 0.0, 1.0) * width(); };
+  const QRectF r(0, 12, width(), std::max(1.0, height() - 14));
+  p->setPen(Qt::NoPen);
+  const auto band = [&](double a, double b, QColor color, int alpha) {
+    color.setAlpha(alpha);
+    p->fillRect(QRectF(QPointF(x(a), r.top()), QPointF(std::max(x(b), x(a) + 1), r.bottom())), color);
+  };
+  p->fillRect(r, QColor("#14181d"));
+  band(s.viewStart(), s.viewStart() + s.window(), Qt::white, 16);
+  if (s.hasSegment()) band(s.segmentStart(), s.segmentEnd(), kIce, 60);
+  double low = std::numeric_limits<double>::infinity(), high = -low;
+  for (double v : s.overview().v)
+    if (!std::isnan(v)) low = std::min(low, v), high = std::max(high, v);
+  if (low <= high) drawCurve(p, s.overview(), from, span, r.adjusted(0, 3, 0, -3), std::min(0.0, low), std::max(high, low + 0.1), QPen(kDim, 1.2));
+  for (const fd::Event& e : s.eventList()) {
+    const QColor color = e.kind == fd::Event::ErrorPeak ? kAmber : e.kind == fd::Event::SlowSolve ? kViolet : kDim;
+    p->setPen(Qt::NoPen);
+    p->setBrush(color);
+    p->drawPolygon(QPolygonF{{x(e.t) - 4, 2}, {x(e.t) + 4, 2}, {x(e.t), 9}});
+  }
+  p->setPen(QPen(Qt::white, 2));
+  p->drawLine(QPointF(x(s.cursor()), 0), QPointF(x(s.cursor()), height()));
 }
 
 HorizonItem::HorizonItem(QQuickItem* parent) : QQuickPaintedItem(parent) {

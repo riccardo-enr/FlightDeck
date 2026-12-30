@@ -26,6 +26,17 @@ class PlotItem : public QQuickPaintedItem {
   int signal_ = 0;
 };
 
+// The whole run at a glance: its error, its events, and the part shown in the plots.
+class TimelineItem : public QQuickPaintedItem {
+  Q_OBJECT
+  QML_ELEMENT
+
+ public:
+  explicit TimelineItem(QQuickItem* parent = nullptr);
+  void paint(QPainter* painter) override;
+  Q_INVOKABLE double timeAt(double x) const;
+};
+
 class HorizonItem : public QQuickPaintedItem {
   Q_OBJECT
   QML_ELEMENT

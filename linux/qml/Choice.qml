@@ -1,30 +1,33 @@
 import QtQuick
 import QtQuick.Controls
+import FlightDeck
 
 ComboBox {
     id: root
     implicitHeight: 32
-    implicitWidth: 190
-    leftPadding: 12
+    implicitWidth: 220
+    leftPadding: 11
     font.pixelSize: 13
     contentItem: Text {
         text: root.displayText
-        color: "white"
+        color: Theme.text
         font: root.font
         elide: Text.ElideMiddle
+        rightPadding: 16
         verticalAlignment: Text.AlignVCenter
     }
     indicator: Text {
-        x: root.width - width - 12
+        x: root.width - width - 11
         anchors.verticalCenter: parent.verticalCenter
         text: "▾"
-        color: "#91a6ba"
+        color: Theme.muted
+        visible: root.enabled
     }
     background: Rectangle {
-        radius: 10
-        color: root.hovered ? "#1d2835" : "#111821"
+        radius: 7
+        color: root.hovered ? "#232a33" : Theme.raised
         border.width: root.visualFocus ? 2 : 0
-        border.color: "#38dbff"
+        border.color: Theme.accent
     }
     delegate: ItemDelegate {
         id: option
@@ -32,8 +35,8 @@ ComboBox {
         required property string modelData
         width: ListView.view.width
         highlighted: root.highlightedIndex === index
-        contentItem: Text { text: option.modelData; color: "white"; font: root.font; elide: Text.ElideMiddle }
-        background: Rectangle { color: option.highlighted ? "#26384a" : "transparent" }
+        contentItem: Text { text: option.modelData; color: Theme.text; font: root.font; elide: Text.ElideMiddle }
+        background: Rectangle { radius: 5; color: option.highlighted ? "#2a323c" : "transparent" }
     }
     popup: Popup {
         y: root.height + 4
@@ -45,6 +48,6 @@ ComboBox {
             implicitHeight: contentHeight
             model: root.popup.visible ? root.delegateModel : null
         }
-        background: Rectangle { radius: 10; color: "#17212d"; border.color: "#2a3948" }
+        background: Rectangle { radius: 9; color: Theme.raised; border.color: Theme.line }
     }
 }

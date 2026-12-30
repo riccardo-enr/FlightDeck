@@ -117,6 +117,7 @@ struct Vehicle {
   std::optional<Vec3> referenceAt(double t) const;
   // Command rate over the trailing second, Hz.
   double frequencyAt(double t) const;
+  bool has(Signal s) const;                // whether this vehicle ever reported it
   double value(Signal s, double t) const;  // NaN when there is no recent data
   Curve curve(Signal s, double from, double to) const;
   Curve setpointCurve(Signal s, double from, double to) const;  // only body rates have one
