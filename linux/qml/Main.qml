@@ -8,6 +8,12 @@ ApplicationWindow {
     id: window
     property int page: 0
 
+    // For Remote.
+    function compare(runA, vehicleA, runB, vehicleB) {
+        page = 1
+        comparePage.choose(runA, vehicleA, runB, vehicleB)
+    }
+
     width: 1440
     height: 900
     minimumWidth: 1120
@@ -78,7 +84,7 @@ ApplicationWindow {
                 currentIndex: window.page === 1 ? 2 : Session.vehicles.length ? 1 : 0
                 Welcome { onOpenRequested: openDialog.open() }
                 FlightPage {}
-                ComparePage { active: window.page === 1; onOpenRequested: openDialog.open() }
+                ComparePage { id: comparePage; active: window.page === 1; onOpenRequested: openDialog.open() }
             }
         }
     }

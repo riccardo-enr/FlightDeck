@@ -100,6 +100,9 @@ cmake --install {build}
         launcher.parent.mkdir(parents=True, exist_ok=True)
         launcher.write_text(f'#!/bin/bash\n{sourcing}exec {shlex.quote(str(binary))} "$@"\n')
         launcher.chmod(0o755)
+        mcp = launcher.with_name("flightdeck-mcp")
+        mcp.write_text((source / "linux/flightdeck_mcp.py").read_text())
+        mcp.chmod(0o755)
 
         packaging = source / "linux/packaging"
         entry = (packaging / "flightdeck.desktop").read_text().replace("Exec=flightdeck", f'Exec="{launcher}"')
