@@ -140,25 +140,10 @@ const char* fd_signal_unit(int signal) { return info(Signal(signal)).unit; }
 bool fd_run_has(const fd_run* run, int signal) { return run->vehicle->has(Signal(signal)); }
 
 size_t fd_run_curve(const fd_run* run, int signal, double from, double to, double* t, double* value, size_t limit) {
-  const Curve c = run->vehicle->curve(Signal(signal), from, to);
-  std::vector<size_t> valid;
-  for (size_t i = 0; i < c.t.size(); ++i)
-    if (!std::isnan(c.v[i])) valid.push_back(i);
-  size_t n = 0;
-  const auto keep = [&](size_t i) { t[n] = c.t[i], value[n] = c.v[i], ++n; };
-  if (valid.size() <= limit) {
-    for (size_t i : valid) keep(i);
-    return n;
-  }
-  const size_t stretches = limit / 2;
-  for (size_t s = 0; s < stretches; ++s) {
-    const auto first = valid.begin() + long(s * valid.size() / stretches);
-    const auto last = valid.begin() + long((s + 1) * valid.size() / stretches);
-    const auto [low, high] = std::minmax_element(first, last, [&](size_t a, size_t b) { return c.v[a] < c.v[b]; });
-    keep(std::min(*low, *high));
-    if (*low != *high) keep(std::max(*low, *high));
-  }
-  return n;
+  const Curve c = thin(run->vehicle->curve(Signal(signal), from, to), limit);
+  std::copy(c.t.begin(), c.t.end(), t);
+  std::copy(c.v.begin(), c.v.end(), value);
+  return c.t.size();
 }
 
 size_t fd_run_path(const fd_run* run, bool reference, double from, double to, float* ned, size_t limit) {
