@@ -32,6 +32,10 @@ jobs:
           cmake --build build -j"$(nproc)"
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Installer
+        run: |
+          python3 install.py
+          test -x ~/.local/opt/flightdeck/bin/flightdeck && test -x ~/.local/bin/flightdeck
       - name: Open every page
         run: |
           mkdir screenshots

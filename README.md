@@ -33,6 +33,22 @@ Both screenshots show the built-in simulation.
 On Ubuntu 24.04:
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/riccardo-enr/FlightDeck/main/install.py | python3 -
+```
+
+This installs the missing packages with `sudo`, then builds FlightDeck and adds
+the `flightdeck` command and an app menu entry for your user. Run it again to
+update.
+
+With ROS 2 Jazzy and [px4_msgs](https://github.com/PX4/px4_msgs) built in
+`~/px4/px4_ws` or `~/px4_ws`, you get ROS 2, MCAP and MAVLink. Otherwise you get
+MAVLink and PX4 logs only. If you have several, such as `~/px4/px4_ws_1.18`, the
+last by name is used. To choose one, end the command with
+`python3 - --px4-ws ~/my_ws`.
+
+#### Build it yourself
+
+```sh
 sudo apt install build-essential cmake qt6-base-dev qt6-declarative-dev qt6-quick3d-dev \
   qt6-shadertools-dev libqt6svg6 \
   qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
