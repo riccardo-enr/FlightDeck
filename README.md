@@ -141,33 +141,35 @@ Version 0.4 is in development. FlightDeck starts in simulation. The native iPhon
 
 Open FlightDeck.xcodeproj in Xcode 16 or newer. Select an iPhone simulator running iOS 17 or newer and press Run. For a physical device, choose a signing team first.
 
-Tap SIM to pause all three views at the same instant.
+Tap the name at the top left to choose a source: ROS 2, MAVLink, a flight log or the simulation. Every source uses the same screens.
 
-- **Dashboard** shows attitude, flight metrics and system health.
-- **Trajectory** overlays simulated flight paths, NMPC predictions and MPPI samples. Toggle layers or switch to the top view.
-- **Studio** plots up to four signals with a shared time cursor.
+- **Flight** shows the 3D view, instruments and vehicle status. Drag to turn the view and pinch to zoom. Logs add moments and a timeline.
+- **Signals** plots up to four signals with a shared time cursor.
+- **Compare** measures two flight logs over the same reference.
 
-### Telemetry Studio (0.4 preview)
+A live source keeps receiving while you look at a log. Choosing the other live source stops it.
 
-Select **Studio** to explore 22 simulated signals. Start with Flight, NMPC, MPPI or HOSM, then tap **Signals +** to change the selection. Remove a trace before adding a fifth. Tracking RMS and maximum use the full selected window. The MPPI cost, effective sample count and solver diagnostics are illustrative.
+### Signals
 
-Choose a 5, 10 or 30 second window. Drag across the chart to pause and inspect a sample, or step by 0.1 seconds with the arrows. **End** moves to the newest sample. Tap **PAUSED** to resume simulation. The aircraft below the chart and the Trajectory tab follow the same simulated cursor.
+With the simulation, **Signals** has 22 made-up signals. Start with Flight, NMPC, MPPI or HOSM, then tap **Signals** to change the selection. Remove a trace before adding a fifth. Tracking RMS and maximum use the full selected window. The MPPI cost, effective sample count and solver diagnostics are illustrative.
 
-On iPhone, open the Wi-Fi sheet and start a connection. Scroll to Telemetry Studio in the active source. Filter fields by name, select traces and optionally enter unit labels. Traces with the same unit share a vertical range. Unlabelled traces scale independently. Unit labels do not convert values. Pinch to change the window. Save a named layout per source with SwiftData. Saving the same name replaces that layout.
+Choose a 5, 10 or 30 second window. Drag across the chart to pause and inspect a sample, or step by 0.1 seconds with the arrows. **End** moves to the newest sample. Tap **Play** to resume. The Flight screen follows the same cursor.
+
+With a live source, filter fields by name, select traces and optionally enter unit labels. Traces with the same unit share a vertical range. Unlabelled traces scale independently. Unit labels do not convert values. Pinch to change the window. Save a named layout per source with SwiftData. Saving the same name replaces that layout.
 
 - **ROS 2** lists numeric fields advertised over Foxglove in little-endian ROS 2 CDR. Select fields to subscribe. Discovery covers primitive scalars and fixed arrays up to the first variable-length or compound field, with up to 256 fields per channel and messages under 64 KiB. Choose the controller's actual published fields for live plots.
 - **MAVLink** lists decoded signals as supported messages arrive, including attitude, ground speed, altitude, battery, arming state and GPS. It does not request additional streams.
 - **Freeze** takes a local snapshot while reception continues. Scrub to see the last values and measured pose at or before that time. A dash means no sample within two seconds. Timestamps and Hz use local arrival time. Each trace holds up to 4,096 samples, so fast feeds may cover less than 30 seconds. A valid position and attitude are needed to see the frozen trajectory.
 
-The browser runs the simulation in WebAssembly and keeps one temporary layout while Studio is open. Live feeds, native charts, persistent layouts and RealityKit still need iPhone validation.
+The browser runs the simulation in WebAssembly and keeps one temporary layout while Signals is open. Live feeds, native charts, persistent layouts and RealityKit still need iPhone validation.
 
-### 3D trajectories (0.3 preview)
+### 3D view
 
-Select **Trajectory** for a simulated figure-eight flight with four waypoints and two orange obstacles. The cyan line shows the past 12 seconds. White marks the reference, orange shows a four-second NMPC prediction and violet shows 14 MPPI samples. These illustrative curves come from the simulator. No optimizer runs on the phone.
+The simulation flies a figure-eight with four waypoints and two orange obstacles. The cyan line shows the past 12 seconds. White marks the reference, orange shows a four-second NMPC prediction and violet shows 14 MPPI samples. These illustrative curves come from the simulator. No optimizer runs on the phone.
 
-Use the curved arrows to rotate in 30° increments. **Top** looks down along the vertical axis. **Orbit** restores the angled view. Use **+** and **−** to zoom. **Reset** restores the camera without changing layer visibility. Tap **SIM** to pause while comparing curves.
+**Top** looks down along the vertical axis and **Orbit** restores the angled view. **Reset** restores the camera. Tap a line's name to hide it. The browser preview has arrows instead of gestures.
 
-On iPhone, the Wi-Fi panel shows a separate **Position trail** with valid live position and attitude. The camera follows the vehicle and fits up to 180 recent samples, recorded at most ten times per second. The grid scale updates with the trail. The grid is a visual reference, not terrain. Losing position or disconnecting clears the trail. There are no simulated obstacles or predictions in a live session.
+With live telemetry the camera follows the vehicle and fits up to 180 recent samples, recorded at most ten times per second. The grid scale updates with the trail. The grid is a visual reference, not terrain. Losing position or disconnecting clears the trail. There are no simulated obstacles or predictions in a live session.
 
 - ROS 2 uses VehicleOdometry north, east and down in metres.
 - MAVLink uses LOCAL_POSITION_NED or ODOMETRY. Without them it uses GLOBAL_POSITION_INT, with altitude above home and a local tangent approximation from the first latitude and longitude. Use that for small flight areas.
@@ -178,9 +180,9 @@ The native scene uses RealityKit in non-AR mode. The browser preview projects th
 ### MAVLink over UDP
 
 1. Join a trusted Wi-Fi network and find the iPhone's IPv4 address under Settings → Wi-Fi → network details.
-2. On the iPhone, tap the Wi-Fi icon in FlightDeck, select **MAVLink**, enter the local UDP port (default 14550) and vehicle system ID (default 1), then tap **Start listening**. Allow local network access.
+2. In FlightDeck, tap the source name and then **MAVLink**. Enter the local UDP port (default 14550) and vehicle system ID (default 1), then tap **Start listening**. Allow local network access.
 3. Configure an existing autopilot stream or MAVLink router to forward unicast telemetry to the phone's IP and port. For example, add `--out=udp:192.168.1.42:14550` to a MAVProxy launch, replacing the address with your phone's. Keep existing outputs for other ground stations.
-4. Check the readings with a simulator first. Switching sources, closing the sheet or tapping **Stop listening** closes the listener.
+4. Check the readings with a simulator first. Connecting to ROS 2 or tapping **Stop listening** in Sources closes the listener.
 
 FlightDeck accepts unsigned MAVLink 1 and 2 common messages from autopilot component 1. Each UDP datagram must contain complete frames. The listener sends no heartbeat, rate requests or flight commands. Configure the sender to stream the required messages without waiting for a client. Use unique system IDs on a trusted network. CRC checks detect transmission errors but do not authenticate senders. Signed frames are discarded.
 
@@ -192,27 +194,27 @@ FlightDeck accepts unsigned MAVLink 1 and 2 common messages from autopilot compo
 | SYS_STATUS | Battery remaining |
 | GPS_RAW_INT | Fix type and visible satellites |
 
-Attitude and position expire after two seconds. Other messages expire after five seconds.  Device reception still needs validation.
+Attitude and position expire after two seconds. Other messages expire after five seconds. Device reception still needs validation.
 
 ### Flight logs
 
-Tap the Wi-Fi icon, select **Logs** and open PX4 `.ulg` or MAVLink `.tlog` files from the Files app.
+In Sources, tap **Open .ulg or .tlog files**.
 
-- Move through the flight with the slider, or tap a moment such as an error peak or mode change.
-- RMSE and peak error cover the 5, 10 or 30 seconds shown.
+- Drag along the timeline, tap **Play**, or tap a moment such as an error peak or mode change.
+- **Flight** shows RMSE and peak error for the whole flight, and **Signals** for the part plotted.
 - If a log has no reference, **Rebuild the uavlib-ros2 figure-eight** adds the default one. See [PX4 logs](#px4-logs) for its limits.
-- With two logs open, **Compare** finds where the other flight follows the reference shown.
+- **Compare** takes the part of flight A shown in Signals and finds where flight B follows the same reference.
 
-Logs stay open until you close them or quit the app. This screen still needs iPhone validation.
+Logs stay open until you quit the app or swipe left on one in Sources and tap **Close**.
 
 ### ROS 2 live odometry
 
 1. On the Jetson, source your ROS 2 workspace with matching `px4_msgs` definitions. Check `ros2 topic info /fmu/out/vehicle_odometry` and confirm a publisher of type `px4_msgs/msg/VehicleOdometry`.
 2. With the ROS 2 Foxglove Bridge installed, run `ros2 launch foxglove_bridge foxglove_bridge_launch.xml`. Keep port 8765 on a trusted lab network.
-3. Join the same Wi-Fi on your iPhone. Tap the Wi-Fi icon beside FlightDeck, enter the bridge URL (for example `ws://192.168.1.42:8765`) and adjust the topic for any namespace or version suffix. Tap **Connect** and allow local network access. Use `wss://` for a TLS-enabled bridge.
-4. Verify the readings against a stationary simulator before monitoring experiments. Stop the publisher to check that readings disappear after two seconds. Tap **Back to SIM** to disconnect and resume the simulator.
+3. Join the same Wi-Fi on your iPhone. In FlightDeck, tap the source name and then **ROS 2**. Enter the bridge URL (for example `ws://192.168.1.42:8765`) and adjust the topic for any namespace or version suffix. Tap **Connect** and allow local network access. Use `wss://` for a TLS-enabled bridge.
+4. Verify the readings against a stationary simulator before monitoring experiments. Stop the publisher to check that readings disappear after two seconds. Tap **Disconnect** in Sources when you are done.
 
-The live panel expects Foxglove WebSocket v1 and little-endian ROS 2 CDR with PX4's NED pose frame and scalar-first quaternion. Local altitude is negative NED z, heading is yaw in degrees, and speed is the 3D velocity magnitude. Unknown velocity is shown as a dash. Freshness measures valid packet arrival, so replayed data can also appear live. After 12 seconds without valid odometry and no custom subscriptions, a socket failure or loss of the odometry topic, FlightDeck clears the panel and retries after 1, 2, 4 and 8 seconds. Valid odometry resets the retry count. Disconnect or leave the panel to cancel.
+The live panel expects Foxglove WebSocket v1 and little-endian ROS 2 CDR with PX4's NED pose frame and scalar-first quaternion. Local altitude is negative NED z, heading is yaw in degrees, and speed is the 3D velocity magnitude. Unknown velocity is shown as a dash. Freshness measures valid packet arrival, so replayed data can also appear live. After 12 seconds without valid odometry and no custom subscriptions, a socket failure or loss of the odometry topic, FlightDeck clears the panel and retries after 1, 2, 4 and 8 seconds. Valid odometry resets the retry count. Disconnect to cancel.
 
 #### Optional live telemetry
 
@@ -233,6 +235,8 @@ Run the decoder checks with a Swift toolchain on macOS or Linux.
 ```sh
 Tests/run.sh
 ```
+
+`Tests/screenshots.sh` opens every screen in the iPhone simulator and saves a picture of each. GitHub runs both on every push and keeps the pictures as `iphone-screenshots`.
 
 ## Shared core
 
