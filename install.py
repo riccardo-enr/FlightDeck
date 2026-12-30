@@ -3,7 +3,8 @@
 
     curl -fsSL https://raw.githubusercontent.com/riccardo-enr/FlightDeck/main/install.py | python3 -
 
-Run from a checkout, it installs that checkout instead of downloading main.
+It builds the latest release, or the one chosen with --version. Run from a checkout, it installs that
+checkout instead.
 """
 
 import argparse
@@ -15,23 +16,36 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
-TARBALL = "https://github.com/riccardo-enr/FlightDeck/archive/refs/heads/main.tar.gz"
+REPO = "https://github.com/riccardo-enr/FlightDeck"
 ROS = Path("/opt/ros/jazzy")
 HOME = Path.home()
 PREFIX = HOME / ".local/opt/flightdeck"
 
 
-def source_tree(tmp: Path) -> Path:
+def latest_release() -> str:
+    # GitHub redirects this page to the release's tag, or to the empty list when there is none.
+    with urllib.request.urlopen(f"{REPO}/releases/latest", timeout=60) as response:
+        _, found, tag = response.url.partition("/releases/tag/")
+    return tag if found else "main"
+
+
+def source_tree(tmp: Path, version: str | None) -> Path:
     script = globals().get("__file__")  # Not set when piped into python3.
-    if script and (Path(script).resolve().parent / "linux/CMakeLists.txt").exists():
+    if not version and script and (Path(script).resolve().parent / "linux/CMakeLists.txt").exists():
         return Path(script).resolve().parent
-    print("Downloading FlightDeck", flush=True)
-    with urllib.request.urlopen(TARBALL, timeout=60) as response:
-        with tarfile.open(fileobj=io.BytesIO(response.read())) as tar:
-            tar.extractall(tmp, filter="data")
+    ref = f"v{version}" if version and version[0].isdigit() else version or latest_release()
+    print(f"Downloading FlightDeck {ref}", flush=True)
+    try:
+        with urllib.request.urlopen(f"{REPO}/archive/{ref}.tar.gz", timeout=60) as response:
+            archive = response.read()
+    except urllib.error.HTTPError as error:
+        sys.exit(f"FlightDeck {ref} could not be downloaded: {error}. The versions are listed at {REPO}/releases")
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(tmp, filter="data")
     return next(tmp.glob("FlightDeck-*"))
 
 
@@ -62,6 +76,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Install FlightDeck Linux.")
     parser.add_argument("--px4-ws", type=Path, help="workspace with a built px4_msgs (default: the last ~/px4/px4_ws* by name, or ~/px4_ws)")
     parser.add_argument("--no-ros", action="store_true", help="build for MAVLink and logs only")
+    parser.add_argument("--version", help="release to install, such as 0.1.0, or main for the newest code (default: the latest release)")
     args = parser.parse_args()
 
     ws = None
@@ -72,7 +87,7 @@ def main() -> None:
     print(f"ROS 2 build with px4_msgs from {ws}" if ws else "MAVLink-only build: no ROS 2 topics or MCAP", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="flightdeck-") as tmp:
-        source = source_tree(Path(tmp))
+        source = source_tree(Path(tmp), args.version)
         needed = packages((source / "README.md").read_text()) + (["ros-jazzy-rosbag2-storage-mcap"] if ws else [])
         missing = [p for p in needed if not installed(p)]
         if missing:

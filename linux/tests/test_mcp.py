@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -40,7 +41,12 @@ with tempfile.TemporaryDirectory(prefix="flightdeck-") as tmp:
         assert result.get("isError") and why in result["content"][0]["text"], (tool, result)
 
     try:
-        assert request("initialize", protocolVersion="2025-06-18")["protocolVersion"] == "2025-06-18"
+        hello = request("initialize", protocolVersion="2025-06-18")
+        assert hello["protocolVersion"] == "2025-06-18"
+        # The version is written in three places.
+        version = subprocess.run([program, "--version"], env=env, capture_output=True, text=True).stdout.split()[-1]
+        package = re.search("<version>(.*)</version>", (here.parent / "package.xml").read_text())[1]
+        assert hello["serverInfo"]["version"] == version == package, (hello, version, package)
         assert len(request("tools/list")["tools"]) == 9
         refused("state", "not running")
         refused("open", "Not found", files=["missing.ulg"])

@@ -40,6 +40,11 @@ This installs the missing packages with `sudo`, then builds FlightDeck and adds
 the `flightdeck` command and an app menu entry for your user. Run it again to
 update.
 
+You get the latest
+[release](https://github.com/riccardo-enr/FlightDeck/releases). For another one,
+end the command with `python3 - --version 0.1.0`, or `--version main` for the
+newest code.
+
 With ROS 2 Jazzy and [px4_msgs](https://github.com/PX4/px4_msgs) built in
 `~/px4/px4_ws` or `~/px4_ws`, you get ROS 2, MCAP and MAVLink. Otherwise you get
 MAVLink and PX4 logs only. If you have several, such as `~/px4/px4_ws_1.18`, the
