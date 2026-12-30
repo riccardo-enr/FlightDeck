@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
   QCommandLineParser parser;
   parser.setApplicationDescription("Read-only flight telemetry for robotics researchers.");
   parser.addHelpOption();
-  parser.addPositionalArgument("files", "Recordings to open: .mcap, a rosbag2 directory or .tlog", "[files...]");
+  parser.addPositionalArgument("files", "Recordings to open: .mcap, a rosbag2 directory, .ulg or .tlog", "[files...]");
   const QCommandLineOption demo("demo", "Show a simulated flight.");
   const QCommandLineOption mavlink("mavlink", "Listen for MAVLink on this UDP port instead of ROS 2.", "port");
   const QCommandLineOption config("config", "Topic names and vehicle offsets, as JSON.", "file");

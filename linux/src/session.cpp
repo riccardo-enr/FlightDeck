@@ -60,6 +60,14 @@ void Session::readConfig(const QString& path) {
   const QJsonObject root = QJsonDocument::fromJson(file.readAll(), &error).object();
   if (error.error != QJsonParseError::NoError) return say(path + ": " + error.errorString());
   const QJsonObject topics = root["topics"].toObject(), offsets = root["vehicle_offsets"].toObject();
+  if (const QJsonObject shape = root["ulog_lemniscate"].toObject(); !shape.isEmpty()) {
+    fd::Lemniscate l;
+    l.amplitude = shape["amplitude"].toDouble(l.amplitude);
+    l.omega = shape["omega"].toDouble(l.omega);
+    l.height = shape["height"].toDouble(l.height);
+    l.startHeight = shape["start_height"].toDouble(l.startHeight);
+    lemniscate_ = l;
+  }
   for (auto it = topics.begin(); it != topics.end(); ++it)
     if (!topics_.rename(it.key().toStdString(), it.value().toString().toStdString()))
       say(path + ": unknown topic \"" + it.key() + "\"");
@@ -348,18 +356,26 @@ void Session::pick(const QVector3D& from, const QVector3D& to) {
 
 void Session::open(const QUrl& url) {
   const QString path = url.toLocalFile();
-  const bool tlog = path.endsWith(".tlog", Qt::CaseInsensitive);
+  const bool tlog = path.endsWith(".tlog", Qt::CaseInsensitive), ulog = path.endsWith(".ulg", Qt::CaseInsensitive);
 #ifndef FLIGHTDECK_ROS
-  if (!tlog) return say("Opening MCAP files needs a build with ROS 2. This build opens .tlog files.");
+  if (!tlog && !ulog) return say("Opening MCAP files needs a build with ROS 2. This build opens .ulg and .tlog files.");
 #endif
   ++loading_;
   emit loadingChanged();
-  QThreadPool::globalInstance()->start([this, path, tlog, topics = topics_] {
+  QThreadPool::globalInstance()->start([this, path, tlog, ulog, topics = topics_, lemniscate = lemniscate_] {
     std::string error;
     std::shared_ptr<fd::Dataset> data;
     if (tlog) data = fd::loadTlog(path.toStdString(), error);
+    if (ulog) {
+      data = fd::loadUlog(path.toStdString(), error);
+      fd::Vehicle* v = data ? &data->vehicles.at("") : nullptr;
+      if (v && lemniscate && v->reference.empty() && !fd::addLemniscate(*v, *lemniscate))
+        error = "No lemniscate added: this flight never climbed to the start height in offboard mode";
+      else if (v && v->reference.empty())
+        error = "This log has no position reference, so there is no tracking error. See PX4 logs in the README";
+    }
 #ifdef FLIGHTDECK_ROS
-    else data = fd::loadBag(path.toStdString(), topics, error);
+    if (!tlog && !ulog) data = fd::loadBag(path.toStdString(), topics, error);
 #endif
     QMetaObject::invokeMethod(this, [this, path, data, error] {
       --loading_;

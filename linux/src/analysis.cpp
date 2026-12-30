@@ -31,7 +31,7 @@ Table tabulate(const Vehicle& v, double from, double to) {
     return a ? toEuler(a->q) : Euler{kNaN, kNaN, kNaN};
   };
   add("time_s", [&](double t, O) { return t - v.odometry.t[lo]; });
-  add("unix_time_s", [](double t, O) { return t; });
+  add("timestamp_s", [](double t, O) { return t; });
   add("north_m", [](double, O o) { return o.position.x; });
   add("east_m", [](double, O o) { return o.position.y; });
   add("down_m", [](double, O o) { return o.position.z; });

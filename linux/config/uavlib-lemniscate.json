@@ -1,0 +1,8 @@
+{
+  "ulog_lemniscate": {
+    "amplitude": 4.0,
+    "omega": 0.35,
+    "height": 2.0,
+    "start_height": 1.8
+  }
+}

@@ -16,7 +16,8 @@ qt_standard_project_setup()
 
 # Telemetry, analysis and MAVLink. Free of Qt and ROS.
 add_library(flightdeck_core STATIC
-  src/dataset.cpp src/analysis.cpp src/topics.cpp src/demo.cpp src/mavlink.cpp)
+  src/dataset.cpp src/analysis.cpp src/topics.cpp src/demo.cpp src/mavlink.cpp
+  src/ulog.cpp)
 target_include_directories(flightdeck_core PUBLIC src)
 target_link_libraries(flightdeck_core PUBLIC Threads::Threads)
 
@@ -65,7 +66,7 @@ include(CTest)
 if(BUILD_TESTING)
   add_executable(test_core tests/test_core.cpp)
   target_link_libraries(test_core flightdeck_core)
-  add_test(NAME core COMMAND test_core ${CMAKE_CURRENT_SOURCE_DIR}/tests/mavlink.tlog)
+  add_test(NAME core COMMAND test_core ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   if(FLIGHTDECK_ROS)
     add_executable(test_ros tests/test_ros.cpp)
     target_link_libraries(test_ros flightdeck_ros)

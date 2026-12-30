@@ -25,7 +25,7 @@ ApplicationWindow {
     FileDialog {
         id: openDialog
         title: "Open a recording"
-        nameFilters: ["Recordings (*.mcap *.tlog)", "All files (*)"]
+        nameFilters: ["Recordings (*.mcap *.ulg *.tlog)", "All files (*)"]
         onAccepted: Session.open(selectedFile)
     }
     FileDialog {

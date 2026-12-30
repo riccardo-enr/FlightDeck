@@ -18,6 +18,7 @@
 #include "demo.hpp"
 #include "mavlink.hpp"
 #include "topics.hpp"
+#include "ulog.hpp"
 #ifdef FLIGHTDECK_ROS
 #include "ros_io.hpp"
 #endif
@@ -139,6 +140,7 @@ class Session : public QObject {
   Options options_;
   fd::Topics topics_;
   std::map<std::string, fd::Vec3> offsets_;
+  std::optional<fd::Lemniscate> lemniscate_;  // reference to rebuild for .ulg logs
   std::deque<Run> runs_;  // the first is always the live source
   int run_ = 0, vehicle_ = 0, loading_ = 0;
   QStringList vehicleNames_;

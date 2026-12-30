@@ -58,7 +58,7 @@ cmake --build build -j
 | `flightdeck` | Live ROS 2, or MAVLink on UDP port 14550 in a build without ROS 2 |
 | `flightdeck --mavlink 14540` | Live MAVLink on another UDP port |
 | `flightdeck --demo` | A simulated flight, with a second run to compare |
-| `flightdeck run1.mcap run2.tlog` | Recordings. A rosbag2 directory also works |
+| `flightdeck run1.mcap log.ulg run2.tlog` | Recordings and PX4 logs. A rosbag2 directory also works |
 
 - In the 3D view, drag to orbit, right-drag to pan and scroll to zoom.
 - In a plot, click to move the cursor or drag to select a segment. RMSE, export and comparison use that segment.
@@ -102,9 +102,24 @@ FlightDeck reads attitude, local position, position and attitude targets, batter
 - PX4 streams position slowly on its ground-station link. Use an onboard link, usually port 14540, for tracking analysis.
 - Predictions, samples, solver time, HOSM force and controller frequency need ROS 2.
 
+### PX4 logs
+
+Open a `.ulg` to replay a flight or compare it with any other recording. No ROS 2 is needed.
+
+PX4 only logs position setpoints that it receives. The uavlib-ros2 rate controllers keep their reference in ROS, so their logs have no tracking error by default. If the flight was the uavlib-ros2 figure-eight, FlightDeck can rebuild the reference:
+
+```sh
+flightdeck --config linux/config/uavlib-lemniscate.json mppi.ulg nmpc.ulg
+```
+
+As in uavlib-ros2's `compare_flights.py`, the figure starts when the vehicle climbs through 1.8 m in offboard mode. The rebuilt start time depends on how often PX4 logged position, so prefer a ROS 2 recording for fine comparisons. Edit the file if you flew a different size or speed.
+
+Logs do not contain predictions, MPPI samples, solver time or HOSM force. Controller frequency is not shown, because PX4 logs only some of the setpoints.
+
 ### How measurements are made
 
 - Tracking error is the 3D distance between position and reference at each position sample. The reference is interpolated.
+- In exported CSV files, `timestamp_s` is Unix time, or the autopilot's own clock for `.ulg` logs.
 - ROS 2 times are when FlightDeck received each message, so link delay is included.
 - Controller frequency is the rate of received commands over the last second.
 - Comparison looks for the earliest place where run B follows the reference flown in run A's segment. If the references differ by more than 25 cm on average, it reports no match.

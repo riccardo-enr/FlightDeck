@@ -116,19 +116,6 @@ void applyObstacles(const RosMessage& message, Dataset& data) {
   data.obstacles.add(message.t, std::move(all));
 }
 
-std::string modeName(int state) {
-  switch (state) {
-    case 0: return "MANUAL"; case 1: return "ALTITUDE"; case 2: return "POSITION";
-    case 3: return "MISSION"; case 4: return "HOLD"; case 5: return "RETURN";
-    case 6: return "POSITION SLOW"; case 10: return "ACRO"; case 12: return "DESCEND";
-    case 13: return "TERMINATION"; case 14: return "OFFBOARD"; case 15: return "STABILIZED";
-    case 17: return "TAKEOFF"; case 18: return "LAND"; case 19: return "FOLLOW";
-    case 20: return "PRECISION LAND"; case 21: return "ORBIT";
-    default: return state >= 23 && state <= 30 ? "EXTERNAL " + std::to_string(state - 22)
-                                               : "MODE " + std::to_string(state);
-  }
-}
-
 // PX4 1.18 dropped the reject_* fields, so they only count when the message has them.
 template <class Flags>
 bool healthy(const Flags& f) {
@@ -162,7 +149,7 @@ void applyUnchecked(const RosMessage& m, Dataset& data) {
     case Role::Acceleration: v.accelerationCommand.add(m.t, 1); break;
     case Role::Status: {
       const auto s = decode<VehicleStatus>(m);
-      v.status.add(m.t, {s.arming_state == VehicleStatus::ARMING_STATE_ARMED, modeName(s.nav_state)});
+      v.status.add(m.t, {s.arming_state == VehicleStatus::ARMING_STATE_ARMED, px4ModeName(s.nav_state)});
       break;
     }
     case Role::Battery:

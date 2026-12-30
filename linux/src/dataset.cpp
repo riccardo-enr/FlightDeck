@@ -50,6 +50,19 @@ Euler toEuler(const std::array<float, 4>& q) {
           std::atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)) * kRadToDeg};
 }
 
+std::string px4ModeName(int state) {
+  switch (state) {
+    case 0: return "MANUAL"; case 1: return "ALTITUDE"; case 2: return "POSITION";
+    case 3: return "MISSION"; case 4: return "HOLD"; case 5: return "RETURN";
+    case 6: return "POSITION SLOW"; case 10: return "ACRO"; case 12: return "DESCEND";
+    case 13: return "TERMINATION"; case 14: return "OFFBOARD"; case 15: return "STABILIZED";
+    case 17: return "TAKEOFF"; case 18: return "LAND"; case 19: return "FOLLOW";
+    case 20: return "PRECISION LAND"; case 21: return "ORBIT";
+    default: return state >= 23 && state <= 30 ? "EXTERNAL " + std::to_string(state - 22)
+                                               : "MODE " + std::to_string(state);
+  }
+}
+
 std::optional<Vec3> Vehicle::referenceAt(double t) const {
   const size_t i = reference.upper(t);
   if (i == 0 || t - reference.t[i - 1] > kReferenceGap) return {};

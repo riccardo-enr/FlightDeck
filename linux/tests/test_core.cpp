@@ -8,6 +8,7 @@
 #include "demo.hpp"
 #include "mavlink.hpp"
 #include "topics.hpp"
+#include "ulog.hpp"
 
 using namespace fd;
 
@@ -173,6 +174,43 @@ void damagedFrames(const std::string& path) {
   broken.feed(bytes.data(), bytes.size(), count(damaged));
   CHECK(damaged < whole);
 }
+// Written from the format specification, and read back by pyulog when it was made.
+void ulog(const std::string& path) {
+  std::string error;
+  const auto d = loadUlog(path, error);
+  CHECK(d && error.empty());
+  const Vehicle& v = d->vehicles.at("");
+  // 200 positions, less one cut short by the crash data and one lost to damage. The invalid first
+  // one and the second estimator's copies are ignored.
+  CHECK(v.odometry.size() == 197);
+  CHECK(near(v.odometry.t.back(), 14.95, 1e-6) && near(v.odometry.v.back().position.y, 1.99, 1e-5));
+  CHECK(near(v.value(Signal::TrackingError, 14.95), 10, 0.01));
+  CHECK(near(toEuler(v.attitude.v.back().q).yaw, 90, 0.01));
+  CHECK(near(v.value(Signal::RollRate, 14.95), 0.5 * kRadToDeg, 0.01));
+  CHECK(near(v.value(Signal::Thrust, 14.95), 60, 0.01));
+  CHECK(std::isnan(v.value(Signal::Frequency, 14.95)));
+  CHECK(v.status.v.back().armed && v.status.v.back().mode == "OFFBOARD");
+  CHECK(!loadUlog("/dev/null", error) && !error.empty());
+}
+
+void lemniscate() {
+  const Lemniscate shape;
+  Vehicle v;
+  v.status.add(0, {true, "OFFBOARD"});
+  v.status.add(40, {true, "LAND"});
+  // Climbs at 0.5 m/s, so it passes 1.8 m at 3.6 s, then flies the figure perfectly.
+  for (int i = 0; i < 500; ++i) {
+    const double t = i * 0.1 + 0.05;
+    v.odometry.add(t, {t < 3.6 ? Vec3{0, 0, float(-0.5 * t)} : shape.at(t - 3.6), {}});
+  }
+  CHECK(addLemniscate(v, shape));
+  CHECK(near(v.reference.t.front(), 3.6, 0.06) && near(v.reference.t.back(), 40, 0.05));
+  CHECK(segmentStats(v, 4, 39).rmse < 12);
+  Vehicle grounded;
+  grounded.status.add(0, {true, "OFFBOARD"});
+  grounded.odometry.add(1, {});
+  CHECK(!addLemniscate(grounded, shape));
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -183,9 +221,12 @@ int main(int argc, char** argv) {
   topicNames();
   trimming();
   exporting();
-  mavlink(argv[1]);
-  damagedFrames(argv[1]);
-  damagedTimestamp(argv[1]);
+  const std::string tlog = std::string(argv[1]) + "/mavlink.tlog";
+  mavlink(tlog);
+  damagedFrames(tlog);
+  damagedTimestamp(tlog);
+  ulog(std::string(argv[1]) + "/flight.ulg");
+  lemniscate();
   autopilotRestart();
   std::puts("ok");
 }
