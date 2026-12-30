@@ -7,14 +7,17 @@ Rectangle {
     id: root
     property bool topView: false
     property bool follow: false
-    property var shown: [true, true, true, true]
+    property var shown: [true, true, true, true, true]
     readonly property var t: Session.telemetry
     readonly property var layers: [
         { name: "Actual", color: Theme.accent }, { name: "Reference", color: "#ffffff" },
-        { name: "Prediction", color: Theme.warm }, { name: "MPPI samples", color: Theme.violet }]
+        { name: "Prediction", color: Theme.warm }, { name: "MPPI samples", color: Theme.violet },
+        { name: "Map found", color: "#6fa8c9" }]
+    readonly property bool mapped: Session.layers.includes(4) && shown[4]
     property real yaw: 35
     property real tilt: -32
-    property real distance: 17
+    readonly property real home: Session.task === "exploration" ? 10 : 17 // rooms are small
+    property real distance: home
     property vector3d target: Qt.vector3d(0, 2, 0)
 
     radius: 12
@@ -84,9 +87,15 @@ Rectangle {
                 position: modelData.position
                 scale: modelData.size.times(0.01) // built-in shapes are 100 units wide
                 eulerRotation.y: modelData.yaw
-                opacity: 0.55
+                opacity: root.mapped ? 0.15 : 0.55 // the map covers the same walls
                 materials: DefaultMaterial { diffuseColor: Theme.warm }
             }
+        }
+        Model {
+            visible: root.mapped
+            source: "#Cube"
+            instancing: MapInstances {}
+            materials: DefaultMaterial {}
         }
         Repeater3D {
             model: Session.waypoints
@@ -210,7 +219,7 @@ Rectangle {
             quiet: true
             tint: Theme.muted
             Accessible.name: "Reset the view"
-            onClicked: { root.follow = root.topView = false; root.yaw = 35; root.tilt = -32; root.distance = 17; root.target = Qt.vector3d(0, 2, 0) }
+            onClicked: { root.follow = root.topView = false; root.yaw = 35; root.tilt = -32; root.distance = root.home; root.target = Qt.vector3d(0, 2, 0) }
         }
     }
 

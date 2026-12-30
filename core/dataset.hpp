@@ -133,10 +133,18 @@ struct Vehicle {
   double end() const;
 };
 
+// Occupied cells of the map an explorer has built so far, NED.
+struct MapCells {
+  Line cells;
+  float size = 0.1f;  // m
+};
+
 struct Dataset {
   std::map<std::string, Vehicle> vehicles;  // by ROS namespace, or "MAV 1" for MAVLink system 1
   Series<std::vector<Obstacle>> obstacles;
   Series<Line> waypoints;
+  Series<MapCells> map;
+  Series<float> coverage;                        // explored volume, percent
   std::map<std::string, Obstacle> obstacleById;  // decoder state for incremental markers
 
   std::vector<std::string> flying() const;  // vehicles with position or attitude

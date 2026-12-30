@@ -59,6 +59,10 @@ class Session : public QObject {
   Q_PROPERTY(double hover READ hover WRITE setHover NOTIFY hoverChanged)
   Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY viewChanged)
   Q_PROPERTY(int mavlinkPort READ mavlinkPort CONSTANT)
+  // From the project's flightdeck.toml.
+  Q_PROPERTY(QString project READ project CONSTANT)
+  Q_PROPERTY(QString task READ task CONSTANT)  // "control" or "exploration"
+  Q_PROPERTY(int domain READ domain CONSTANT)  // -1 when ROS_DOMAIN_ID decides
   Q_PROPERTY(QVariantList obstacles READ obstacles NOTIFY obstaclesChanged)
   Q_PROPERTY(QVariantList waypoints READ waypoints NOTIFY waypointsChanged)
   Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
@@ -104,6 +108,9 @@ class Session : public QObject {
   double speed() const { return speed_; }
   void setSpeed(double speed);
   int mavlinkPort() const { return options_.mavlinkPort; }
+  QString project() const { return project_; }
+  QString task() const { return task_; }
+  int domain() const { return domain_; }
   QVariantList obstacles() const;
   QVariantList waypoints() const;
   bool recording() const { return !recordingPath_.isEmpty(); }
@@ -167,7 +174,8 @@ class Session : public QObject {
   std::deque<Run> runs_;  // the first is always the live source
   int run_ = 0, vehicle_ = 0, loading_ = 0;
   QStringList vehicleNames_;
-  QString source_, message_, recordingPath_;
+  QString source_, message_, recordingPath_, project_, task_ = "control";
+  int domain_ = -1;
   bool playing_ = true;
   double cursor_ = 0, viewStart_ = 0, window_ = 20;
   std::pair<double, double> segment_{0, 0};

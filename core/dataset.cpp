@@ -220,6 +220,8 @@ double Dataset::end() const {
 
 void Dataset::trim(double before) {
   for (auto& [name, v] : vehicles) v.trim(before);
+  map.trim(before);
+  coverage.trim(before);
   // Obstacles and waypoints are usually latched, so they stay valid however old they are.
 }
 

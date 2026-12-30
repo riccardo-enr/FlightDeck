@@ -24,7 +24,8 @@ bool apply(const RosMessage& message, Dataset& data);
 // Subscribes to every matching topic as it appears. Creates no publishers, services or clients.
 class RosListener {
  public:
-  explicit RosListener(const Topics& topics);
+  // A negative domain means the one in ROS_DOMAIN_ID.
+  explicit RosListener(const Topics& topics, int domain = -1);
   ~RosListener();
   std::vector<RosMessage> drain();
   std::string startRecording(const std::string& directory);  // "" on success

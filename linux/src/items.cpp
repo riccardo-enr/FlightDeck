@@ -341,3 +341,32 @@ void TrackGeometry::rebuild() {
   setBounds(low, high);
   QQuick3DGeometry::update();
 }
+
+MapInstances::MapInstances() { connect(session(), &Session::frameChanged, this, &MapInstances::refresh); }
+
+void MapInstances::refresh() {
+  const fd::Dataset& data = session()->data();
+  const size_t i = data.map.upper(session()->cursor());
+  const std::pair<const void*, double> now{&data, i ? data.map.t[i - 1] : 0};
+  if (now == shown_) return;
+  shown_ = now;
+  markDirty();
+}
+
+QByteArray MapInstances::getInstanceBuffer(int* count) {
+  QByteArray buffer;
+  int n = 0;
+  if (const fd::MapCells* map = session()->data().map.at(session()->cursor(), 1e9)) {
+    float low = 0, high = 0.1f;
+    for (const fd::Vec3& p : map->cells) low = std::min(low, -p.z), high = std::max(high, -p.z);
+    const float side = map->size * 0.0094f;  // the built-in cube is 100 units wide; leave a thin gap
+    for (const fd::Vec3& p : map->cells) {
+      const float up = (-p.z - low) / (high - low);
+      const auto entry = calculateTableEntry(toScene(p), {side, side, side}, {}, QColor::fromHsvF(0.58f - 0.13f * up, 0.55f, 0.35f + 0.5f * up));
+      buffer.append(reinterpret_cast<const char*>(&entry), sizeof entry);
+      ++n;
+    }
+  }
+  if (count) *count = n;
+  return buffer;
+}

@@ -11,6 +11,7 @@ add_compile_options(-Wall -Wextra)
 option(FLIGHTDECK_ROS "Build ROS 2 input and MCAP recording. Without it, only MAVLink and the demo work." ON)
 
 find_package(Threads REQUIRED)
+find_path(TOMLPLUSPLUS_INCLUDE toml++/toml.hpp REQUIRED)  # libtomlplusplus-dev, used header-only
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Quick3D)
 qt_standard_project_setup()
 
@@ -18,7 +19,8 @@ qt_standard_project_setup()
 set(core ${CMAKE_CURRENT_SOURCE_DIR}/../core)
 add_library(flightdeck_core STATIC
   ${core}/dataset.cpp ${core}/analysis.cpp ${core}/mavlink.cpp ${core}/ulog.cpp ${core}/flightdeck.cpp
-  src/topics.cpp src/demo.cpp src/listener.cpp)
+  src/topics.cpp src/demo.cpp src/listener.cpp src/project.cpp)
+target_include_directories(flightdeck_core SYSTEM PRIVATE ${TOMLPLUSPLUS_INCLUDE})
 target_include_directories(flightdeck_core PUBLIC ${core} src)
 target_link_libraries(flightdeck_core PUBLIC Threads::Threads)
 
@@ -43,7 +45,7 @@ if(FLIGHTDECK_ROS)
     message(FATAL_ERROR "ROS 2 was not found. Source its setup file and your px4_msgs workspace first, "
                         "or configure with -DFLIGHTDECK_ROS=OFF for MAVLink only.")
   endif()
-  set(ros_packages rclcpp rosbag2_cpp px4_msgs nav_msgs geometry_msgs std_msgs visualization_msgs)
+  set(ros_packages rclcpp rosbag2_cpp px4_msgs nav_msgs geometry_msgs sensor_msgs std_msgs visualization_msgs)
   foreach(package ${ros_packages})
     find_package(${package} REQUIRED)
   endforeach()

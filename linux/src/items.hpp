@@ -3,6 +3,7 @@
 
 #include <QQmlEngine>
 #include <QQuick3DGeometry>
+#include <QQuick3DInstancing>
 #include <QQuickPaintedItem>
 
 #include "session.hpp"
@@ -75,4 +76,20 @@ class TrackGeometry : public QQuick3DGeometry {
   int vehicle_ = 0;
   Layer layer_ = Actual;
   float radius_ = 0.02f;
+};
+
+// One cube per occupied cell of the explored map, for the moment at the cursor.
+class MapInstances : public QQuick3DInstancing {
+  Q_OBJECT
+  QML_ELEMENT
+
+ public:
+  MapInstances();
+
+ protected:
+  QByteArray getInstanceBuffer(int* count) override;
+
+ private:
+  void refresh();
+  std::pair<const void*, double> shown_{nullptr, 0};  // the run, and the time of its map
 };

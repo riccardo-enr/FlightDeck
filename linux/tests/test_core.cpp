@@ -8,6 +8,7 @@
 #include "demo.hpp"
 #include "flightdeck.h"
 #include "mavlink.hpp"
+#include "project.hpp"
 #include "topics.hpp"
 #include "ulog.hpp"
 
@@ -93,6 +94,11 @@ void topicNames() {
   CHECK(!topics.match("/px4_1/obstacles", "visualization_msgs/msg/MarkerArray"));
   Topics custom;
   CHECK(custom.rename("force", "/hosm/force") && !custom.rename("nope", "/x"));
+  CHECK(!custom.match("/cells", "sensor_msgs/msg/PointCloud2"));  // no default name
+  CHECK(custom.rename("map", "cells") && custom.match("/cells", "sensor_msgs/msg/PointCloud2")->role == Role::Map);
+  std::string error;
+  CHECK(tomlToJson("domain = 42\n[topics]\nmap = '/cells'\n", error).find("\"/cells\"") != std::string::npos && error.empty());
+  CHECK(tomlToJson("name = 'a'\ntask = \n", error).empty() && error.rfind("line 2", 0) == 0);
   CHECK(custom.match("/d1/hosm/force", "geometry_msgs/msg/Vector3Stamped")->vehicle == "/d1");
 }
 

@@ -13,7 +13,7 @@ ApplicationWindow {
     minimumWidth: 1120
     minimumHeight: 720
     visible: true
-    title: "FlightDeck"
+    title: Session.project ? Session.project + " – FlightDeck" : "FlightDeck"
     color: Theme.back
 
     Shortcut { sequence: "Space"; onActivated: Session.playing = !Session.playing }

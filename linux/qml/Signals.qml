@@ -6,7 +6,8 @@ import FlightDeck
 Rectangle {
     id: root
     readonly property var t: Session.telemetry
-    property var chosen: [0, 1, 4, 5, 8, 9]
+    readonly property bool exploring: Session.task === "exploration"
+    property var chosen: exploring ? [7, 8, 9] : [0, 1, 4, 5, 8, 9]
     // Signals this vehicle never reported would only take space from the others.
     readonly property var plots: chosen.filter(s => Session.available.includes(s))
     radius: 12
@@ -26,10 +27,13 @@ Rectangle {
                 Text { text: label; color: Theme.muted; font.pixelSize: 12 }
                 Mono { text: value; color: tint; font.pixelSize: 22 }
             }
-            Figure { label: "Tracking RMSE"; value: Theme.fixed(root.t.rmse, 1) + " cm" }
-            Figure { label: "Peak error"; value: Theme.fixed(root.t.peak, 1) + " cm" }
+            Figure { visible: root.exploring; label: "Explored"; value: Theme.fixed(root.t.coverage, 1) + " %"; tint: Theme.good }
+            Figure { visible: root.exploring; label: "Flown"; value: Theme.fixed(root.t.flown, 1) + " m" }
+            Figure { visible: !root.exploring; label: "Tracking RMSE"; value: Theme.fixed(root.t.rmse, 1) + " cm" }
+            Figure { visible: !root.exploring; label: "Peak error"; value: Theme.fixed(root.t.peak, 1) + " cm" }
             Btn {
                 text: "Go to peak"
+                visible: !root.exploring
                 enabled: !isNaN(root.t.peakTime ?? NaN)
                 onClicked: { Session.playing = false; Session.cursor = root.t.peakTime }
             }
@@ -89,6 +93,7 @@ Rectangle {
                 elide: Text.ElideRight
                 text: Session.hasSegment
                       ? "Measured over the " + (Session.segmentEnd - Session.segmentStart).toFixed(1) + " s you selected"
+                      : root.exploring ? "Drag across a plot to select a part to export."
                       : "Measured over the time shown. Drag across a plot to select a part."
             }
             Btn { visible: Session.hasSegment; implicitHeight: 24; text: "Clear selection"; quiet: true; tint: Theme.accent; onClicked: Session.setSegment(0, 0) }

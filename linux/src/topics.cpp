@@ -23,6 +23,9 @@ Topics::Topics()
           {"force", "/wrench_observer/external_force", "geometry_msgs/msg/Vector3Stamped"},
           {"obstacles", "/obstacles", "visualization_msgs/msg/MarkerArray", false, true},
           {"waypoints", "/waypoints", "nav_msgs/msg/Path", false, true},
+          // No common names for these two, so a project's config must give them.
+          {"map", "", "sensor_msgs/msg/PointCloud2", false, true},
+          {"coverage", "", "std_msgs/msg/Float32", false, true},
       }} {}
 
 std::optional<TopicMatch> Topics::match(const std::string& topic, const std::string& type) const {

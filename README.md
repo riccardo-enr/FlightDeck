@@ -50,7 +50,7 @@ last by name is used. To choose one, end the command with
 
 ```sh
 sudo apt install build-essential cmake qt6-base-dev qt6-declarative-dev qt6-quick3d-dev \
-  qt6-shadertools-dev libqt6svg6 \
+  qt6-shadertools-dev libqt6svg6 libtomlplusplus-dev \
   qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
   qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
   qml6-module-qtqml-workerscript qml6-module-qt-labs-folderlistmodel \
@@ -106,6 +106,29 @@ cmake --build build -j
 To try the ROS 2 path without PX4, run
 `ros2 run flightdeck_linux demo_publisher --ros-args -p vehicles:=2`.
 
+### Project settings
+
+Put a `flightdeck.toml` in a project folder and start `flightdeck` there. It
+opens the window that suits the project:
+
+```toml
+name = "I-MPPI"
+task = "exploration"   # or "control", the default
+vehicle = "uav"        # the only one for now
+domain = 42            # used when ROS_DOMAIN_ID is not set
+
+[topics]
+map = "/uav/planner/occupied_voxels"
+coverage = "/uav/planner/coverage"
+```
+
+- **control** shows the reference, tracking error and controller signals.
+- **exploration** shows the map found so far, the explored volume and the
+  distance flown. The strip at the bottom shows coverage.
+
+`[topics]` renames any topic in the next section. `--config` picks another file,
+in TOML or JSON.
+
 ### ROS 2 topics
 
 FlightDeck finds topics as they appear. Each one may sit under a vehicle
@@ -125,6 +148,8 @@ namespace such as `/px4_1`, and PX4 version suffixes such as `_v4` are handled.
 | **Solver time**, ms                            | `/position_controller/solve_time_ms`                                                                             | `std_msgs/Float64`                                               |
 | **Obstacles**                                  | `/obstacles`                                                                                                     | `visualization_msgs/MarkerArray` of cubes, spheres and cylinders |
 | **Waypoints**                                  | `/waypoints`                                                                                                     | `nav_msgs/Path`                                                  |
+| **Explored map**                               | none, set `map`                                                                                                  | `sensor_msgs/PointCloud2` of occupied cell centres               |
+| **Explored volume**, %                         | none, set `coverage`                                                                                             | `std_msgs/Float32`                                               |
 
 The other defaults match PX4 and
 [uavlib-ros2](https://github.com/riccardo-enr/uavlib-ros2). uavlib-ros2 does not

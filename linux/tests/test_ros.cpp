@@ -9,6 +9,8 @@
 #include <thread>
 
 #include <rclcpp/rclcpp.hpp>
+#include <rclcpp/serialization.hpp>
+#include <sensor_msgs/point_cloud2_iterator.hpp>
 
 #include "analysis.hpp"
 #include "check.hpp"
@@ -17,7 +19,31 @@
 using namespace fd;
 using namespace std::chrono_literals;
 
+// A map in ENU must land in NED with its cell size, and a damaged one must be refused.
+void testMap() {
+  const auto send = [](const sensor_msgs::msg::PointCloud2& cloud, Dataset& data) {
+    auto bytes = std::make_shared<rclcpp::SerializedMessage>();
+    rclcpp::Serialization<sensor_msgs::msg::PointCloud2>().serialize_message(&cloud, bytes.get());
+    return apply({{Role::Map, "", 0}, 1.0, bytes}, data);
+  };
+  sensor_msgs::msg::PointCloud2 cloud;
+  cloud.header.frame_id = "map";
+  sensor_msgs::PointCloud2Modifier(cloud).setPointCloud2FieldsByString(1, "xyz");
+  sensor_msgs::PointCloud2Modifier(cloud).resize(2);
+  sensor_msgs::PointCloud2Iterator<float> x(cloud, "x");
+  x[0] = 1, x[1] = 2, x[2] = 3;
+  ++x;
+  x[0] = 1, x[1] = 2.2f, x[2] = 3;
+  Dataset data;
+  CHECK(send(cloud, data) && data.map.v[0].cells.size() == 2);
+  CHECK(near(data.map.v[0].cells[0].x, 2, 1e-6) && near(data.map.v[0].cells[0].y, 1, 1e-6));
+  CHECK(near(data.map.v[0].cells[0].z, -3, 1e-6) && near(data.map.v[0].size, 0.2, 1e-5));
+  cloud.fields.pop_back();
+  CHECK(!send(cloud, data));
+}
+
 int main(int argc, char** argv) {
+  testMap();
   CHECK(argc == 2);
   const pid_t publisher = fork();
   if (publisher == 0) {

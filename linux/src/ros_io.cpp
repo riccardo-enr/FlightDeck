@@ -24,6 +24,8 @@
 #include <rosbag2_cpp/reader.hpp>
 #include <rosbag2_cpp/writer.hpp>
 #include <std_msgs/msg/float64.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
+#include <std_msgs/msg/float32.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
 namespace fd {
@@ -116,6 +118,40 @@ void applyObstacles(const RosMessage& message, Dataset& data) {
   data.obstacles.add(message.t, std::move(all));
 }
 
+// Cells have no size in the message. The smallest step between their coordinates is it.
+float cellSize(const Line& cells) {
+  std::vector<float> x;
+  for (const Vec3& p : cells) x.push_back(p.x);
+  std::sort(x.begin(), x.end());
+  float size = std::numeric_limits<float>::infinity();
+  for (size_t i = 1; i < x.size(); ++i)
+    if (x[i] - x[i - 1] > 0.01f) size = std::min(size, x[i] - x[i - 1]);
+  return std::isfinite(size) ? size : 0.1f;
+}
+
+MapCells decodeMap(const RosMessage& message) {
+  const auto cloud = decode<sensor_msgs::msg::PointCloud2>(message);
+  size_t offset[3];
+  for (int k = 0; k < 3; ++k) {
+    const auto field = std::find_if(cloud.fields.begin(), cloud.fields.end(),
+                                    [&](const auto& f) { return f.name == std::string(1, char('x' + k)); });
+    if (field == cloud.fields.end() || field->datatype != sensor_msgs::msg::PointField::FLOAT32 ||
+        field->offset + sizeof(float) > cloud.point_step)
+      throw std::runtime_error("a map needs x, y and z as 32-bit floats");
+    offset[k] = field->offset;
+  }
+  if (cloud.is_bigendian) throw std::runtime_error("big-endian maps are not supported");
+  const bool ned = isNed(cloud.header.frame_id);
+  MapCells map;
+  for (size_t at = 0; at + cloud.point_step <= cloud.data.size(); at += cloud.point_step) {
+    float p[3];
+    for (int k = 0; k < 3; ++k) std::memcpy(&p[k], &cloud.data[at + offset[k]], sizeof(float));
+    if (const Vec3 cell = toNed(vec(p[0], p[1], p[2]), ned); cell.finite()) map.cells.push_back(cell);
+  }
+  map.size = cellSize(map.cells);
+  return map;
+}
+
 // PX4 1.18 dropped the reject_* fields, so they only count when the message has them.
 template <class Flags>
 bool healthy(const Flags& f) {
@@ -131,6 +167,14 @@ void applyUnchecked(const RosMessage& m, Dataset& data) {
   if (m.topic.role == Role::Obstacles) return applyObstacles(m, data);
   if (m.topic.role == Role::Waypoints) {
     data.waypoints.add(m.t, decodePath(m));
+    return;
+  }
+  if (m.topic.role == Role::Map) {
+    data.map.add(m.t, decodeMap(m), 0.45);
+    return;
+  }
+  if (m.topic.role == Role::Coverage) {
+    data.coverage.add(m.t, decode<std_msgs::msg::Float32>(m).data);
     return;
   }
   Vehicle& v = data.vehicles[m.topic.vehicle];
@@ -216,8 +260,10 @@ struct RosListener::Impl {
   std::unique_ptr<rosbag2_cpp::Writer> writer;
   std::string writeError;
 
-  explicit Impl(const Topics& t) : topics(t) {
-    context->init(0, nullptr);
+  Impl(const Topics& t, int domain) : topics(t) {
+    rclcpp::InitOptions init;
+    if (domain >= 0) init.set_domain_id(size_t(domain));
+    context->init(0, nullptr, init);
     node = std::make_shared<rclcpp::Node>(
         "flightdeck", rclcpp::NodeOptions().context(context).enable_rosout(false)
             .start_parameter_services(false).start_parameter_event_publisher(false)
@@ -318,7 +364,7 @@ struct RosListener::Impl {
   }
 };
 
-RosListener::RosListener(const Topics& topics) : impl_(std::make_unique<Impl>(topics)) {}
+RosListener::RosListener(const Topics& topics, int domain) : impl_(std::make_unique<Impl>(topics, domain)) {}
 RosListener::~RosListener() { stopRecording(); }
 
 std::vector<RosMessage> RosListener::drain() {

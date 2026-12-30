@@ -1,4 +1,5 @@
 #include <QCommandLineParser>
+#include <QFile>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -24,12 +25,14 @@ int main(int argc, char** argv) {
   parser.addPositionalArgument("files", "Recordings to open: .mcap, a rosbag2 directory, .ulg or .tlog", "[files...]");
   const QCommandLineOption demo("demo", "Show a simulated flight.");
   const QCommandLineOption mavlink("mavlink", "Listen for MAVLink on this UDP port instead of ROS 2.", "port");
-  const QCommandLineOption config("config", "Topic names and vehicle offsets, as JSON.", "file");
-  QCommandLineOption grab("screenshot", "Save the window after three seconds and quit.", "file");
+  const QCommandLineOption config("config", "Project settings, TOML or JSON. Default: flightdeck.toml in this folder.", "file");
+  QCommandLineOption grab("screenshot", "Save the window and quit.", "file");
+  QCommandLineOption delay("screenshot-delay", "Seconds before the screenshot.", "seconds", "3");
   QCommandLineOption page("page", "Page to start on: flight or compare.", "name", "flight");
   grab.setFlags(QCommandLineOption::HiddenFromHelp);
+  delay.setFlags(QCommandLineOption::HiddenFromHelp);
   page.setFlags(QCommandLineOption::HiddenFromHelp);
-  parser.addOptions({demo, mavlink, config, grab, page});
+  parser.addOptions({demo, mavlink, config, grab, delay, page});
   parser.process(app);
 
   Options options;
@@ -49,6 +52,7 @@ int main(int argc, char** argv) {
   }
   if (parser.isSet(demo)) options.source = "demo";
   options.config = parser.value(config);
+  if (!parser.isSet(config) && QFile::exists("flightdeck.toml")) options.config = "flightdeck.toml";
   options.files = parser.positionalArguments();
 
   QQuickStyle::setStyle("Basic");
@@ -71,7 +75,7 @@ int main(int argc, char** argv) {
   if (parser.value(page) == "compare")
     QTimer::singleShot(1000, &app, [&] { engine.rootObjects().first()->setProperty("page", 1); });
   if (parser.isSet(grab))
-    QTimer::singleShot(3000, &app, [&] {
+    QTimer::singleShot(int(parser.value(delay).toDouble() * 1000), &app, [&] {
       auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
       QCoreApplication::exit(window->grabWindow().save(parser.value(grab)) ? 0 : 1);
     });

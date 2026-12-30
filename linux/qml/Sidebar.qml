@@ -80,6 +80,16 @@ Rectangle {
             Image { source: "../packaging/flightdeck.svg"; sourceSize: Qt.size(26, 26) }
             Text { text: "FlightDeck"; color: Theme.text; font { pixelSize: 17; bold: true } }
         }
+        Text {
+            visible: Session.project !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.topMargin: 6
+            text: Session.project + " · " + Session.task
+            color: Theme.muted
+            font.pixelSize: 13
+            elide: Text.ElideRight
+        }
 
         Heading { text: "Live" }
         Repeater {
@@ -90,7 +100,8 @@ Rectangle {
                 text: root.sourceNames[modelData]
                 checked: listening && Session.live
                 dot: !listening ? Theme.line : Session.live && !Session.vehicles.length ? Theme.warm : Theme.good
-                note: modelData === "mavlink" ? "UDP " + Session.mavlinkPort : ""
+                note: modelData === "mavlink" ? "UDP " + Session.mavlinkPort
+                      : modelData === "ros" && Session.domain >= 0 ? "domain " + Session.domain : ""
                 onClicked: { Session.source = modelData; Session.run = 0 }
             }
         }

@@ -10,6 +10,8 @@
 #include <QQuaternion>
 #include <QThreadPool>
 
+#include "project.hpp"
+
 namespace {
 constexpr double kLiveHistory = 600;  // s
 constexpr double kDemoHistory = 30;   // s already flown when a demo starts
@@ -57,8 +59,21 @@ void Session::readConfig(const QString& path) {
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly)) return say("Could not open " + path);
   QJsonParseError error;
-  const QJsonObject root = QJsonDocument::fromJson(file.readAll(), &error).object();
+  QByteArray text = file.readAll();
+  if (path.endsWith(".toml")) {
+    std::string problem;
+    text = QByteArray::fromStdString(fd::tomlToJson(text.toStdString(), problem));
+    if (!problem.empty()) return say(path + ", " + QString::fromStdString(problem));
+  }
+  const QJsonObject root = QJsonDocument::fromJson(text, &error).object();
   if (error.error != QJsonParseError::NoError) return say(path + ": " + error.errorString());
+  project_ = root["name"].toString();
+  if (const QString task = root["task"].toString("control"); task == "control" || task == "exploration") task_ = task;
+  else say(path + ": task must be \"control\" or \"exploration\", not \"" + task + "\"");
+  if (const QString vehicle = root["vehicle"].toString("uav"); vehicle != "uav")
+    say(path + ": vehicle must be \"uav\", not \"" + vehicle + "\"");
+  // As in the projects' own launch scripts, a domain set in the shell wins.
+  if (!qEnvironmentVariableIsSet("ROS_DOMAIN_ID")) domain_ = root["domain"].toInt(-1);
   const QJsonObject topics = root["topics"].toObject(), offsets = root["vehicle_offsets"].toObject();
   if (const QJsonObject shape = root["ulog_lemniscate"].toObject(); !shape.isEmpty()) {
     fd::Lemniscate l;
@@ -114,7 +129,7 @@ void Session::setSource(const QString& source) {
       mavlink_ = std::make_unique<fd::MavListener>(options_.mavlinkPort);
     }
 #ifdef FLIGHTDECK_ROS
-    if (source == "ros") ros_ = std::make_unique<fd::RosListener>(topics_);
+    if (source == "ros") ros_ = std::make_unique<fd::RosListener>(topics_, domain_);
 #endif
   } catch (const std::exception& e) {
     say(QString::fromUtf8(e.what()));
@@ -301,6 +316,15 @@ QVariantMap Session::telemetry() const {
   if (const auto* e = v->estimatorOk.at(t, 5)) m["estimator"] = bool(*e);
   if (const auto* r = v->roundTripMs.at(t, 5)) m["link"] = QString("%1 ms round trip").arg(*r, 0, 'f', 1);
   if (const auto* p = v->packetLoss.at(t, 5)) m["link"] = QString("%1% loss").arg(*p, 0, 'f', 1);
+  if (task_ == "exploration") {
+    if (const auto* c = data().coverage.at(t, 1e9)) m["coverage"] = *c;
+    double flown = 0;
+    // Steps of 0.1 s, so that estimator noise at 100 Hz does not add up.
+    const auto& o = v->odometry;
+    for (size_t i = 0, last = 0, n = o.upper(t); i < n; ++i)
+      if (o.t[i] - o.t[last] >= 0.1) flown += (o.v[i].position - o.v[last].position).norm(), last = i;
+    m["flown"] = flown;
+  }
   const bool chosen = hasSegment();
   const fd::Stats stats = fd::segmentStats(*v, chosen ? segment_.first : viewStart_,
                                            chosen ? segment_.second : viewStart_ + window_);
@@ -324,7 +348,13 @@ void Session::refreshOverview() {
   events_.clear();
   overviewAt_ = end();
   if (const fd::Vehicle* v = current()) {
-    if (v->has(fd::Signal::TrackingError)) overview_ = v->curve(fd::Signal::TrackingError, v->start(), v->end());
+    if (const auto& c = data().coverage; task_ == "exploration" && !c.empty())
+      // Coverage may come once a second, which would draw as gaps. It holds until the next one.
+      for (double t = c.t.front(); t <= v->end(); t += 0.25) {
+        overview_.t.push_back(t);
+        overview_.v.push_back(*c.at(t, 1e9));
+      }
+    else if (v->has(fd::Signal::TrackingError)) overview_ = v->curve(fd::Signal::TrackingError, v->start(), v->end());
     else
       for (size_t i = 0; i < v->odometry.size(); ++i) {
         overview_.t.push_back(v->odometry.t[i]);
@@ -367,6 +397,7 @@ QVariantList Session::layers() const {
     if (!v->reference.empty() || !v->referencePath.empty()) list << 1;
     if (!v->prediction.empty()) list << 2;
     if (!v->samples.empty()) list << 3;
+    if (!data().map.empty()) list << 4;
   }
   return list;
 }
