@@ -123,7 +123,7 @@ struct ReplayFlight: View {
             if replay.run.vehicles.count > 1 { VehicleRow(replay:replay) }
             if replay.run.hasReference {
                 HStack {
-                    TrackingRow(rmse:replay.stats.rmse,peak:replay.stats.peak,note:"whole flight")
+                    TrackingRow(rmse:replay.stats.rmse,peak:replay.stats.peak,note:"flight")
                     Button { replay.pause(); replay.seek(replay.stats.peakTime) } label: {
                         Text("Go to peak").font(.system(size:14)).padding(.horizontal,12).frame(height:36)
                             .background(raised).clipShape(RoundedRectangle(cornerRadius:8))
@@ -185,15 +185,15 @@ private struct Timeline: View {
 
     var body: some View {
         VStack(spacing:8) {
-            HStack(spacing:12) {
+            HStack(spacing:8) {
                 Button { replay.toggle() } label: {
                     Text(replay.playing ? "Pause":"Play").font(.system(size:14,weight:.semibold))
-                        .foregroundStyle(replay.playing ? Color.white:back).frame(width:72,height:36)
+                        .foregroundStyle(replay.playing ? Color.white:back).frame(width:64,height:36)
                         .background(replay.playing ? raised:ice).clipShape(RoundedRectangle(cornerRadius:8))
                 }
-                mono(clock(replay.cursor-replay.run.start),15)
-                mono("/ "+clock(replay.run.end-replay.run.start),12,dim)
-                Spacer()
+                mono(clock(replay.cursor-replay.run.start),15).fixedSize()
+                mono("/ "+clock(replay.run.end-replay.run.start),12,dim).fixedSize()
+                Spacer(minLength:0)
                 ForEach([0.25,1,4],id: \.self) { speed in
                     Button { replay.speed = speed } label: {
                         Text(speed < 1 ? "¼×":"\(Int(speed))×").font(.system(size:14,weight:replay.speed == speed ? .semibold:.regular))

@@ -128,7 +128,7 @@ struct Scope: View {
                 HStack {
                     label("Each unit has its own scale")
                     Spacer()
-                    mono(lag > 0 ? "−"+num(lag)+" s":"Latest",12,ice)
+                    mono(lag > 0 ? "−"+num(lag)+" s":"End",12,ice)
                 }
                 GeometryReader { g in plot(Double(g.size.width)) }.frame(height:148)
                 HStack { mono("−\(seconds) s",11,dim); Spacer(); mono("0 s",11,dim) }
