@@ -51,6 +51,27 @@ Table tabulate(const Vehicle& v, double from, double to) {
 }
 }  // namespace
 
+Curve thin(const Curve& c, size_t limit) {
+  std::vector<size_t> valid;
+  for (size_t i = 0; i < c.t.size(); ++i)
+    if (!std::isnan(c.v[i])) valid.push_back(i);
+  Curve out;
+  const auto keep = [&](size_t i) { out.t.push_back(c.t[i]), out.v.push_back(c.v[i]); };
+  if (valid.size() <= limit) {
+    for (size_t i : valid) keep(i);
+    return out;
+  }
+  const size_t stretches = limit / 2;
+  for (size_t s = 0; s < stretches; ++s) {
+    const auto first = valid.begin() + long(s * valid.size() / stretches);
+    const auto last = valid.begin() + long((s + 1) * valid.size() / stretches);
+    const auto [low, high] = std::minmax_element(first, last, [&](size_t a, size_t b) { return c.v[a] < c.v[b]; });
+    keep(std::min(*low, *high));
+    if (*low != *high) keep(std::max(*low, *high));
+  }
+  return out;
+}
+
 Stats segmentStats(const Vehicle& v, double from, double to) {
   Stats s;
   double xy = 0, z = 0;

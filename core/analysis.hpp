@@ -12,6 +12,9 @@ struct Stats {
   double solverMean = kNaN, solverPeak = kNaN;  // ms
   double frequencyMean = kNaN;                  // Hz
 };
+// Drops NaN and keeps at most `limit` points: the lowest and highest value of each stretch.
+Curve thin(const Curve& c, size_t limit);
+
 // Error is |position - reference| at each odometry sample.
 Stats segmentStats(const Vehicle& v, double from, double to);
 

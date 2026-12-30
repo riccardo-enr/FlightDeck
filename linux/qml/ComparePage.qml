@@ -25,6 +25,13 @@ ColumnLayout {
         runB.currentIndex = Session.runs.length < 2 ? -1 : Session.run === Session.runs.length - 1 ? Session.run - 1 : Session.runs.length - 1
         run()
     }
+    function choose(a, vehicleOfA, b, vehicleOfB) {
+        runA.currentIndex = a
+        vehicleA.currentIndex = vehicleOfA
+        runB.currentIndex = b
+        vehicleB.currentIndex = vehicleOfB
+        run()
+    }
     function headline() {
         const a = result.a[0], b = result.b[0]
         if (isNaN(a) || isNaN(b)) return "Matched, but there is no tracking error to compare"

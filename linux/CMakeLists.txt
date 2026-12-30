@@ -12,7 +12,7 @@ option(FLIGHTDECK_ROS "Build ROS 2 input and MCAP recording. Without it, only MA
 
 find_package(Threads REQUIRED)
 find_path(TOMLPLUSPLUS_INCLUDE toml++/toml.hpp REQUIRED)  # libtomlplusplus-dev, used header-only
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Quick3D)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Quick3D)
 qt_standard_project_setup()
 
 # ../core is shared with the iPhone app. Nothing in this library uses Qt or ROS.
@@ -24,7 +24,7 @@ target_include_directories(flightdeck_core SYSTEM PRIVATE ${TOMLPLUSPLUS_INCLUDE
 target_include_directories(flightdeck_core PUBLIC ${core} src)
 target_link_libraries(flightdeck_core PUBLIC Threads::Threads)
 
-qt_add_executable(flightdeck src/main.cpp)
+qt_add_executable(flightdeck src/main.cpp src/remote.hpp src/remote.cpp)
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(flightdeck
   URI FlightDeck
@@ -36,8 +36,9 @@ qt_add_qml_module(flightdeck
             qml/Btn.qml qml/Choice.qml qml/Mono.qml
   RESOURCES packaging/flightdeck.svg)
 target_include_directories(flightdeck PRIVATE src)
+target_compile_definitions(flightdeck PRIVATE FLIGHTDECK_VERSION="${PROJECT_VERSION}")
 target_link_libraries(flightdeck PRIVATE flightdeck_core
-  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Quick3D)
+  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Quick3D)
 
 if(FLIGHTDECK_ROS)
   find_package(ament_cmake QUIET)
@@ -72,6 +73,9 @@ if(BUILD_TESTING)
   add_executable(test_core tests/test_core.cpp)
   target_link_libraries(test_core flightdeck_core)
   add_test(NAME core COMMAND test_core ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME mcp COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp.py $<TARGET_FILE:flightdeck>)
+  set_tests_properties(mcp PROPERTIES TIMEOUT 60)
   if(FLIGHTDECK_ROS)
     add_executable(test_ros tests/test_ros.cpp)
     target_link_libraries(test_ros flightdeck_ros)

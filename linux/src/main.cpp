@@ -11,17 +11,20 @@
 
 #include <csignal>
 
+#include "remote.hpp"
 #include "session.hpp"
 
 int main(int argc, char** argv) {
   QGuiApplication app(argc, argv);
   app.setApplicationName("FlightDeck");
+  app.setApplicationVersion(FLIGHTDECK_VERSION);
   app.setDesktopFileName("flightdeck");
   app.setWindowIcon(QIcon(":/qt/qml/FlightDeck/packaging/flightdeck.svg"));
 
   QCommandLineParser parser;
   parser.setApplicationDescription("Read-only flight telemetry for robotics researchers.");
   parser.addHelpOption();
+  parser.addVersionOption();
   parser.addPositionalArgument("files", "Recordings to open: .mcap, a rosbag2 directory, .ulg or .tlog", "[files...]");
   const QCommandLineOption demo("demo", "Show a simulated flight.");
   const QCommandLineOption mavlink("mavlink", "Listen for MAVLink on this UDP port instead of ROS 2.", "port");
@@ -71,6 +74,7 @@ int main(int argc, char** argv) {
   engine.addImportPath("qrc:/qt/qml");
   engine.load(QUrl("qrc:/qt/qml/FlightDeck/qml/Main.qml"));
   if (engine.rootObjects().isEmpty()) return 1;
+  Remote remote(session, *qobject_cast<QQuickWindow*>(engine.rootObjects().first()));
 
   if (parser.value(page) == "compare")
     QTimer::singleShot(1000, &app, [&] { engine.rootObjects().first()->setProperty("page", 1); });

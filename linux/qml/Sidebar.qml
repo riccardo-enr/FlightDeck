@@ -79,6 +79,7 @@ Rectangle {
             spacing: 9
             Image { source: "../packaging/flightdeck.svg"; sourceSize: Qt.size(26, 26) }
             Text { text: "FlightDeck"; color: Theme.text; font { pixelSize: 17; bold: true } }
+            Mono { text: Qt.application.version; color: Theme.muted; Layout.topMargin: 4 }
         }
         Text {
             visible: Session.project !== ""
