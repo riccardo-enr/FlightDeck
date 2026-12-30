@@ -287,6 +287,8 @@ bool addLemniscate(Vehicle& v, const Lemniscate& shape) {
       if (before < shape.startHeight && start - v.odometry.t[i - 1] < 1)
         start -= (start - v.odometry.t[i - 1]) * (height - shape.startHeight) / (height - before);
     }
+    // PX4 logs its own hold point before offboard. Only a reference that goes on in flight is the real one.
+    if (!v.reference.empty() && v.reference.t.back() > start) return true;
     v.reference = {};
     for (long k = 0; start + double(k) / 50 <= end; ++k)
       v.reference.add(start + double(k) / 50, shape.at(double(k) / 50));

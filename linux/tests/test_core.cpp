@@ -299,7 +299,9 @@ void lemniscate() {
     const double t = i * 0.1 + 0.05;
     v.odometry.add(t, {t < 3.6 ? Vec3{0, 0, float(-0.5 * t)} : shape.at(t - 3.6), {}});
   }
+  v.reference.add(v.start(), {9, 9, 9});  // PX4's hold point before the climb is replaced
   CHECK(addLemniscate(v, shape));
+  CHECK(v.reference.v.front().x < 1);
   CHECK(near(v.reference.t.front(), 3.6, 0.06) && near(v.reference.t.back(), 40, 0.05));
   CHECK(segmentStats(v, 4, 39).rmse < 12);
   Vehicle grounded;

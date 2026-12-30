@@ -473,7 +473,7 @@ void Session::open(const QUrl& url) {
     if (ulog) {
       data = fd::loadUlog(path.toStdString(), error);
       fd::Vehicle* v = data ? &data->vehicles.at("") : nullptr;
-      if (v && lemniscate && v->reference.empty() && !fd::addLemniscate(*v, *lemniscate))
+      if (v && lemniscate && !fd::addLemniscate(*v, *lemniscate) && v->reference.empty())
         error = "No lemniscate added: this flight never climbed to the start height in offboard mode";
       else if (v && v->reference.empty())
         error = "This log has no position reference, so there is no tracking error. See PX4 logs in the README";
@@ -564,6 +564,11 @@ void Session::compare(int runA, int vehicleA, int runB, int vehicleB) {
   if (runA == run_) {
     from = hasSegment() ? segment_.first : viewStart_;
     to = hasSegment() ? segment_.second : std::min(viewStart_ + window_, a->end());
+    // A recording opens before takeoff, where there is no reference to compare yet.
+    if (!hasSegment() && !a->reference.empty() && from < a->reference.t.front()) {
+      from = a->reference.t.front();
+      to = std::min(from + window_, a->end());
+    }
   }
   const auto [match, error] = fd::matchSegment(*a, from, to, *b);
   if (!match) return fail(QString::fromStdString(error));
