@@ -14,13 +14,20 @@ xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --b
 xcrun simctl install "$phone" "$app"
 
 shot() { # name, then FLIGHTDECK_ settings
-  local name=$1
+  local name=$1 setting settings=()
   shift
-  env "${@/#/SIMCTL_CHILD_FLIGHTDECK_}" xcrun simctl launch --terminate-running-process "$phone" $id
+  # A loop, because the bash on macOS is too old for "${@/#/prefix}".
+  for setting in "$@"; do settings+=("SIMCTL_CHILD_FLIGHTDECK_$setting"); done
+  env "${settings[@]}" xcrun simctl launch --terminate-running-process "$phone" $id
   sleep "${wait:-8}"
   xcrun simctl io "$phone" screenshot "$out/$name.png"
   # The app must still be running.
-  xcrun simctl spawn "$phone" launchctl list | grep -q $id || { echo "$name: the app stopped"; exit 1; }
+  [[ $(xcrun simctl spawn "$phone" launchctl list) == *$id* ]] || {
+    echo "$name: the app stopped"
+    sleep 5  # crash reports take a moment to appear
+    cp ~/Library/Logs/DiagnosticReports/FlightDeck* "$out" 2>/dev/null || echo "no crash report"
+    exit 1
+  }
 }
 wait=20 shot simulation TAB=0
 shot simulation-signals TAB=1

@@ -79,7 +79,7 @@ struct RealityFlight: UIViewRepresentable {
             let scene = input.scene
             let tilt = input.top ? Double.pi/2 : 0.59
             let az = input.angle
-            let radius = 36/input.zoom
+            let radius = 43/input.zoom // far enough for the figure to fit a phone's width
             camera.position = SIMD3(Float(radius*cos(tilt)*sin(az)),Float(radius*sin(tilt)),Float(radius*cos(tilt)*cos(az)))
             camera.orientation = simd_quatf(angle:Float(az),axis:[0,1,0]) *
                                  simd_quatf(angle:Float(-tilt),axis:[1,0,0])

@@ -319,7 +319,7 @@ struct FlightScreen<Extra: View>: View {
 struct StatusStrip: View {
     let items: [Readout.Status]
     private var row: some View {
-        HStack(spacing:18) {
+        HStack(spacing:14) {
             ForEach(0..<items.count,id: \.self) { i in
                 HStack(spacing:6) {
                     label(items[i].name,13)
