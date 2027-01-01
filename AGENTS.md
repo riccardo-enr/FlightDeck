@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issues live in GitHub Issues (`riccardo-enr/FlightDeck`), through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues (`riccardo-enr/FlightDeck`), through the `gh` CLI. See `docs/agents/issue-tracker.md`. Work that needs testing by hand on both Linux and iPhone gets one issue per platform.
 
 ### Triage labels
 

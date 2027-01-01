@@ -8,6 +8,8 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Slices of a feature**: checkboxes in one issue, not sub-issues. Use a sub-issue only when a slice is days of work or lands on its own schedule.
+- **Linux and iPhone work**: when a feature needs testing by hand on both apps, open one issue per platform, so that one can close without the other. Start the title with `Linux:` or `iPhone:` and link the two issues. Shared `core/` work goes in the issue of the platform built first, and the other issue is blocked by it.
+- **Core changes that CI covers**: one issue and one pull request, including the callers in `linux/`, `App/` and `Tests/`. The Linux and iPhone jobs must both pass before merging.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
 - **Comment on an issue**: write the comment to a file, then `gh issue comment <number> -F <file>`
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
