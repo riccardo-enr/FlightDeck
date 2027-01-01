@@ -31,12 +31,17 @@ ApplicationWindow {
     Shortcut { sequence: "N"; onActivated: sidebar.step(1) }
     Shortcut { sequence: "P"; onActivated: sidebar.step(-1) }
 
+    function openAll(files) {
+        Session.dismissMessage()
+        files.forEach(file => Session.open(file))
+    }
+
     FileDialog {
         id: openDialog
         title: "Open recordings"
         fileMode: FileDialog.OpenFiles
         nameFilters: ["Recordings (*.mcap *.ulg *.tlog)", "All files (*)"]
-        onAccepted: selectedFiles.forEach(file => Session.open(file))
+        onAccepted: window.openAll(selectedFiles)
     }
     FileDialog {
         id: exportDialog
@@ -70,11 +75,21 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 visible: Session.message !== ""
-                implicitHeight: 30
+                implicitHeight: Math.max(30, messageText.implicitHeight + 12)
                 color: Theme.raised
                 RowLayout {
                     anchors { fill: parent; leftMargin: 10; rightMargin: 3 }
-                    Text { Layout.fillWidth: true; text: Session.message; color: Theme.text; font.pixelSize: 13; elide: Text.ElideMiddle }
+                    Text {
+                        id: messageText
+                        Layout.fillWidth: true
+                        text: Session.message
+                        textFormat: Text.PlainText
+                        color: Theme.text
+                        font.pixelSize: 13
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 8
+                        elide: Text.ElideRight
+                    }
                     Btn { text: "Dismiss"; quiet: true; onClicked: Session.dismissMessage() }
                 }
             }
@@ -98,7 +113,7 @@ ApplicationWindow {
         id: drop
         anchors.fill: parent
         keys: ["text/uri-list"]
-        onDropped: event => event.urls.forEach(url => Session.open(url))
+        onDropped: event => window.openAll(event.urls)
         Rectangle {
             anchors.fill: parent
             visible: drop.containsDrag

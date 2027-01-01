@@ -2,6 +2,7 @@
 #pragma once
 
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,7 @@ class RosListener {
   std::unique_ptr<Impl> impl_;
 };
 
-// Reads an .mcap file or a rosbag2 directory.
-std::shared_ptr<Dataset> loadBag(const std::string& path, const Topics& topics, std::string& error);
+// Reads an .mcap file or a rosbag2 directory: only the wanted kinds of data, or all when none is given.
+Opened loadBag(const std::string& path, const Topics& topics, const std::set<Role>& wanted = {});
 
 }  // namespace fd

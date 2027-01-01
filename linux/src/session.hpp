@@ -14,12 +14,12 @@
 #include <memory>
 
 #include "analysis.hpp"
+#include "bag.hpp"
 #include "comparison.hpp"
 #include "dataset.hpp"
 #include "demo.hpp"
 #include "listener.hpp"
 #include "topics.hpp"
-#include "ulog.hpp"
 #ifdef FLIGHTDECK_ROS
 #include "ros_io.hpp"
 #endif

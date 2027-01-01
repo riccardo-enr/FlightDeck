@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -426,8 +427,18 @@ std::string RosListener::stopRecording() {
   return impl_->writeError.empty() ? "" : "Recording is incomplete: " + impl_->writeError;
 }
 
-std::shared_ptr<Dataset> loadBag(const std::string& path, const Topics& topics, std::string& error) {
+// A recorder that was killed never wrote the signature at the end.
+static bool complete(const std::filesystem::path& mcap) {
+  std::ifstream in(mcap, std::ios::binary);
+  std::string end(kMcapMagic.size(), '\0');
+  in.seekg(-long(end.size()), std::ios::end);
+  return in.read(end.data(), long(end.size())) && end == kMcapMagic;
+}
+
+Opened loadBag(const std::string& path, const Topics& topics, const std::set<Role>& wantedRoles) {
   auto data = std::make_shared<Dataset>();
+  std::vector<std::string> warnings;
+  std::string stopped;
   size_t bad = 0;
   try {
     rosbag2_cpp::Reader reader;
@@ -443,12 +454,18 @@ std::shared_ptr<Dataset> loadBag(const std::string& path, const Topics& topics, 
           storage.storage_id = "mcap";
         }
     }
+    bool whole = true;
+    if (!std::filesystem::is_directory(storage.uri)) whole = complete(storage.uri);
+    else
+      for (const auto& entry : std::filesystem::directory_iterator(storage.uri))
+        if (entry.path().extension() == ".mcap") whole &= complete(entry.path());
+    if (!whole) warnings.push_back(kCutShort);
     reader.open(storage, {"cdr", "cdr"});
     std::map<std::string, TopicMatch> wanted;
     std::map<std::pair<Role, std::string>, std::string> newest;
     for (const auto& topic : reader.get_all_topics_and_types()) {
       const auto match = topics.match(topic.name, topic.type);
-      if (!match) continue;
+      if (!match || (!wantedRoles.empty() && !wantedRoles.count(match->role))) continue;
       auto [it, added] = newest.try_emplace({match->role, match->vehicle}, topic.name);
       if (!added) {
         if (wanted[it->second].version >= match->version) continue;
@@ -457,7 +474,10 @@ std::shared_ptr<Dataset> loadBag(const std::string& path, const Topics& topics, 
       }
       wanted[topic.name] = *match;
     }
-    while (reader.has_next()) {
+    rosbag2_storage::StorageFilter filter;
+    for (const auto& [name, match] : wanted) filter.topics.push_back(name);
+    if (!wanted.empty()) reader.set_filter(filter);
+    while (!wanted.empty() && reader.has_next()) {
       const auto m = reader.read_next();
       const auto it = wanted.find(m->topic_name);
       if (it == wanted.end()) continue;
@@ -465,15 +485,13 @@ std::shared_ptr<Dataset> loadBag(const std::string& path, const Topics& topics, 
       bad += !apply({it->second, double(m->recv_timestamp) * 1e-9, serialized}, *data);
     }
   } catch (const std::exception& e) {
-    error = std::string("Could not read all of the recording: ") + e.what();
+    stopped = std::string("Could not read all of the recording: ") + e.what();
   }
-  if (data->flying().empty()) {
-    if (error.empty()) error = "No vehicle odometry in " + path;
-    return {};
-  }
-  if (bad && error.empty())
-    error = std::to_string(bad) + " messages did not match this build's px4_msgs and were skipped";
-  return data;
+  if (data->flying().empty() && (wantedRoles.empty() || wantedRoles.count(Role::Odometry)))
+    return {{}, {}, stopped.empty() ? "No vehicle odometry in this recording" : stopped};
+  if (!stopped.empty()) warnings.push_back(stopped);
+  if (bad) warnings.push_back(std::to_string(bad) + " messages did not match this build's px4_msgs and were skipped");
+  return {data, warnings, ""};
 }
 
 }  // namespace fd

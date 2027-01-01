@@ -3,11 +3,11 @@
 #include <cstdio>
 #include <deque>
 #include <exception>
-#include <fstream>
+#include <memory>
 
 #include "analysis.hpp"
 #include "mavlink.hpp"
-#include "ulog.hpp"
+#include "recording.hpp"
 
 using namespace fd;
 
@@ -88,25 +88,16 @@ int fd_live_next(fd_live* live, fd_state* state) {
 }
 
 fd_run* fd_run_open(const char* path, char* error, size_t errorSize) {
-  std::string reason;
-  try {
-    char magic[4] = {};
-    std::ifstream(path, std::ios::binary).read(magic, 4);
-    auto run = std::make_unique<fd_run>();
-    run->data = std::string(magic, 4) == "ULog" ? loadUlog(path, reason) : loadTlog(path, reason);
-    if (run->data) {
-      run->names = run->data->flying();
-      if (!run->names.empty()) {
-        fd_run_select(run.get(), 0);
-        return run.release();
-      }
-      reason = "No vehicle telemetry in " + std::string(path);
-    }
-  } catch (const std::exception& e) {
-    reason = std::string("Could not read ") + path + ": " + e.what();
+  Opened opened = openRecording(path);
+  if (!opened.run) {
+    std::snprintf(error, errorSize, "%s", opened.error.c_str());
+    return nullptr;
   }
-  std::snprintf(error, errorSize, "%s", reason.c_str());
-  return nullptr;
+  auto run = std::make_unique<fd_run>();
+  run->data = std::move(opened.run);
+  run->names = run->data->flying();
+  fd_run_select(run.get(), 0);
+  return run.release();
 }
 void fd_run_free(fd_run* run) { delete run; }
 

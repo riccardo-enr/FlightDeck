@@ -65,6 +65,14 @@ with tempfile.TemporaryDirectory(prefix="flightdeck-") as tmp:
         assert state["duration"] > 0 and state["signals"], state
         assert os.stat(Path(tmp, "flightdeck.sock")).st_mode & 0o077 == 0, "other users can reach the socket"
 
+        # A renamed log opens, and every file says what is wrong with it.
+        Path(tmp, "cut.log").write_bytes((here / "flight.ulg").read_bytes()[:-5])
+        Path(tmp, "noise.ulg").write_bytes(b"noise")
+        state = call("open", files=[str(Path(tmp, "cut.log"))])
+        assert "cut.log: This recording ends" in state["message"] and "cut.log: Parts of" in state["message"], state
+        call("close_run", run=3)
+        refused("open", "noise.ulg: Not a recording", files=[str(Path(tmp, "noise.ulg"))])
+
         call("show", run=0)
         state = call("show", time=12, segment=[10, 15], window=10)
         assert state["time"] == 12 and state["segment"] == [10, 15] and not state["playing"], state

@@ -19,6 +19,6 @@ struct Lemniscate {
 bool addLemniscate(Vehicle& vehicle, const Lemniscate& shape);
 
 // Times are on the autopilot's clock, usually seconds since it started.
-std::shared_ptr<Dataset> loadUlog(const std::string& path, std::string& error);
+Opened loadUlog(const std::string& path);
 
 }  // namespace fd

@@ -9,8 +9,10 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace fd {
@@ -162,5 +164,15 @@ struct Dataset {
   double end() const;
   void trim(double before);
 };
+
+// What came out of opening a recording: a run and any warnings, or no run and one error.
+struct Opened {
+  std::shared_ptr<Dataset> run;
+  std::vector<std::string> warnings;
+  std::string error;
+};
+constexpr const char* kCutShort = "This recording ends in the middle of a message, so the flight may have gone on for longer";
+constexpr const char* kDamaged = "Parts of this recording are damaged and were skipped";
+constexpr std::string_view kMcapMagic{"\x89MCAP0\r\n", 8};  // at both ends of a complete file
 
 }  // namespace fd

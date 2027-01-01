@@ -475,33 +475,21 @@ void Session::pick(const QVector3D& from, const QVector3D& to) {
 
 void Session::open(const QUrl& url) {
   const QString path = url.toLocalFile();
-  const bool tlog = path.endsWith(".tlog", Qt::CaseInsensitive), ulog = path.endsWith(".ulg", Qt::CaseInsensitive);
-#ifndef FLIGHTDECK_ROS
-  if (!tlog && !ulog) return say("Opening MCAP files needs a build with ROS 2. This build opens .ulg and .tlog files.");
-#endif
   ++loading_;
   emit loadingChanged();
-  QThreadPool::globalInstance()->start([this, path, tlog, ulog, topics = topics_, lemniscate = lemniscate_] {
-    std::string error;
-    std::shared_ptr<fd::Dataset> data;
-    if (tlog) data = fd::loadTlog(path.toStdString(), error);
-    if (ulog) {
-      data = fd::loadUlog(path.toStdString(), error);
-      fd::Vehicle* v = data ? &data->vehicles.at("") : nullptr;
-      if (v && lemniscate && !fd::addLemniscate(*v, *lemniscate) && v->reference.empty())
-        error = "No lemniscate added: this flight never climbed to the start height in offboard mode";
-      else if (v && v->reference.empty())
-        error = "This log has no position reference, so there is no tracking error. See PX4 logs in the README";
-    }
-#ifdef FLIGHTDECK_ROS
-    if (!tlog && !ulog) data = fd::loadBag(path.toStdString(), topics, error);
-#endif
-    QMetaObject::invokeMethod(this, [this, path, data, error] {
+  QThreadPool::globalInstance()->start([this, path, options = fd::OpenOptions{lemniscate_, fd::bagReader(topics_)}] {
+    const fd::Opened opened = fd::openRecording(path.toStdString(), options);
+    QMetaObject::invokeMethod(this, [this, path, opened] {
       --loading_;
       emit loadingChanged();
-      if (!error.empty()) say(QString::fromStdString(error));
-      if (!data) return;
-      runs_.push_back({QFileInfo(path).fileName(), data});
+      // Several files can be loading, so each adds its lines to what the others said.
+      QStringList lines = message_.isEmpty() ? QStringList() : QStringList(message_);
+      const QString name = QFileInfo(path).fileName();
+      if (!opened.run) lines << name + ": " + QString::fromStdString(opened.error);
+      for (const std::string& warning : opened.warnings) lines << name + ": " + QString::fromStdString(warning);
+      say(lines.join("\n"));
+      if (!opened.run) return;
+      runs_.push_back({name, opened.run});
       emit runsChanged();
       setRun(int(runs_.size()) - 1);
     }, Qt::QueuedConnection);

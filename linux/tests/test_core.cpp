@@ -1,3 +1,4 @@
+#include <unistd.h>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -9,9 +10,9 @@
 #include "demo.hpp"
 #include "flightdeck.h"
 #include "mavlink.hpp"
+#include "recording.hpp"
 #include "project.hpp"
 #include "topics.hpp"
-#include "ulog.hpp"
 
 using namespace fd;
 
@@ -194,9 +195,9 @@ void exporting() {
 
 // Frames produced by pymavlink, so the decoder is checked against another implementation.
 void mavlink(const std::string& path) {
-  std::string error;
-  const auto d = loadTlog(path, error);
-  CHECK(d && error.empty());
+  const Opened opened = openRecording(path);
+  const auto d = opened.run;
+  CHECK(d && opened.error.empty() && opened.warnings.empty());
   CHECK(d->flying() == (std::vector<std::string>{"MAV 1", "MAV 2"}));
   const Vehicle& v = d->vehicles.at("MAV 1");
   const double t = v.end();
@@ -227,10 +228,10 @@ void damagedTimestamp(const std::string& path) {
   bytes[0] = 0x7F;
   const std::string copy = std::filesystem::temp_directory_path() / "flightdeck_test.tlog";
   std::ofstream(copy, std::ios::binary).write(bytes.data(), long(bytes.size()));
-  std::string error;
-  const auto d = loadTlog(copy, error);
+  const Opened o = openRecording(copy);
+  const auto d = o.run;
   std::filesystem::remove(copy);
-  CHECK(d && d->end() - d->start() < 10);
+  CHECK(d && o.warnings == std::vector<std::string>{kDamaged} && d->end() - d->start() < 10);
 }
 
 MavFrame frame(uint32_t message, uint32_t bootMs) {
@@ -288,8 +289,7 @@ void cInterface(const std::string& dir) {
   fd_run* run = fd_run_open((dir + "/flight.ulg").c_str(), error, sizeof error);
   CHECK(run);
   const double from = fd_run_start(run), to = fd_run_end(run);
-  std::string reason;
-  const auto direct = loadUlog(dir + "/flight.ulg", reason);
+  const auto direct = openRecording(dir + "/flight.ulg").run;
   const Stats stats = segmentStats(direct->vehicles.at(""), from, to);
   CHECK(fd_run_stats(run, from, to).rmse == stats.rmse && stats.rmse > 1);
   fd_state state{};
@@ -330,9 +330,9 @@ void damagedFrames(const std::string& path) {
 }
 // Written from the format specification, and read back by pyulog when it was made.
 void ulog(const std::string& path) {
-  std::string error;
-  const auto d = loadUlog(path, error);
-  CHECK(d && error.empty());
+  const Opened o = openRecording(path);
+  const auto d = o.run;
+  CHECK(d && o.warnings == std::vector<std::string>{kDamaged});
   const Vehicle& v = d->vehicles.at("");
   // 200 positions, less one cut short by the crash data and one lost to damage. The invalid first
   // one and the second estimator's copies are ignored.
@@ -344,7 +344,63 @@ void ulog(const std::string& path) {
   CHECK(near(v.value(Signal::Thrust, 14.95), 60, 0.01));
   CHECK(std::isnan(v.value(Signal::Frequency, 14.95)));
   CHECK(v.status.v.back().armed && v.status.v.back().mode == "OFFBOARD");
-  CHECK(!loadUlog("/dev/null", error) && !error.empty());
+}
+
+// The content decides the format, and what is wrong with a file is said once.
+void opening(const std::string& dir) {
+  namespace fs = std::filesystem;
+  const fs::path at = fs::temp_directory_path() / ("flightdeck_open_" + std::to_string(getpid()));
+  fs::create_directories(at / "folder.ulg");
+  const auto read = [](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string{std::istreambuf_iterator<char>(in), {}};
+  };
+  const auto write = [&](const char* name, const std::string& bytes) {
+    std::ofstream(at / name, std::ios::binary) << bytes;
+    return openRecording(at / name);
+  };
+  const auto warns = [](const Opened& o, const char* what) { return std::count(o.warnings.begin(), o.warnings.end(), what) == 1; };
+  const std::string ulg = read(dir + "/flight.ulg"), tlog = read(dir + "/mavlink.tlog");
+  for (const char* name : {"a.ulg", "a.tlog", "a.mcap", "a"}) {
+    CHECK(write(name, ulg).run && write(name, ulg).run->vehicles.count(""));
+    CHECK(write(name, tlog).run && write(name, tlog).run->vehicles.count("MAV 1"));
+  }
+  CHECK(!warns(write("whole", ulg), kCutShort) && write("whole", tlog).warnings.empty());
+  CHECK(warns(write("cut", ulg.substr(0, ulg.size() - 5)), kCutShort));
+  CHECK(warns(write("cut", tlog.substr(0, tlog.size() - 5)), kCutShort));
+
+  std::string noise(100000, 0);
+  unsigned seed = 1;
+  for (char& c : noise) c = char((seed = seed * 1103515245 + 12345) >> 16);
+  for (const Opened& o : {write("empty.ulg", ""), write("noise.tlog", noise), openRecording(at / "folder.ulg")})
+    CHECK(!o.run && o.warnings.empty() && o.error.find("Not a recording") == 0);
+  CHECK(openRecording(at / "missing").error == "Could not open this file");
+  CHECK(!write("header.ulg", ulg.substr(0, 10)).error.empty());
+
+  // A bag needs the reader that the ROS 2 build plugs in.
+  const std::string bag = std::string(kMcapMagic) + "rest";
+  CHECK(write("bag.ulg", bag).error.find("needs a build with ROS 2") != std::string::npos);
+  OpenOptions options;
+  options.bag = [](const std::string&) { return Opened{std::make_shared<Dataset>(), {"read"}, ""}; };
+  CHECK(openRecording(at / "bag.ulg", options).warnings == std::vector<std::string>{"read"});
+  std::ofstream(at / "folder.ulg" / "metadata.yaml") << "x";
+  CHECK(openRecording(at / "folder.ulg", options).run);
+  options.lemniscate = Lemniscate{};
+  options.bag = [](const std::string&) -> Opened { throw std::runtime_error("broken"); };
+  CHECK(openRecording(at / "bag.ulg", options).error.find("broken") != std::string::npos);
+
+  // No damage may end the program.
+  for (const std::string& good : {ulg, tlog})
+    for (unsigned k = 0; k < 300; ++k) {
+      std::string bad = good.substr(0, good.size() - k * good.size() / 400);
+      for (unsigned i = 0; i < 1 + k % 40; ++i) {
+        seed = seed * 1103515245 + 12345;
+        bad[(seed >> 8) % bad.size()] = char(seed >> 20);
+      }
+      const Opened o = write("bad", bad);
+      CHECK(bool(o.run) == o.error.empty());
+    }
+  fs::remove_all(at);
 }
 
 void lemniscate() {
@@ -384,6 +440,7 @@ int main(int argc, char** argv) {
   damagedFrames(tlog);
   damagedTimestamp(tlog);
   ulog(std::string(argv[1]) + "/flight.ulg");
+  opening(argv[1]);
   lemniscate();
   autopilotRestart();
   globalPosition();

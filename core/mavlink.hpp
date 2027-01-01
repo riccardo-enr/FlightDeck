@@ -48,6 +48,7 @@ class MavDecoder {
   std::map<int, System> systems_;
 };
 
-std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error);
+// No run and no error means that this is not a .tlog.
+Opened loadTlog(const std::string& path);
 
 }  // namespace fd

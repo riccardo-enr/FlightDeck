@@ -16,6 +16,7 @@
 
 #include "analysis.hpp"
 #include "check.hpp"
+#include "recording.hpp"
 #include "ros_io.hpp"
 
 using namespace fd;
@@ -117,10 +118,19 @@ int main(int argc, char** argv) {
   waitpid(publisher, &status, 0);
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 
-  std::string error;
-  const auto replay = loadBag(bag, Topics{}, error);
-  if (!error.empty()) std::fprintf(stderr, "%s\n", error.c_str());
-  CHECK(replay && error.empty());
+  OpenOptions options;
+  options.bag = [](const std::string& path) { return loadBag(path, Topics{}); };
+  const Opened opened = openRecording(bag, options);
+  for (const std::string& w : opened.warnings) std::fprintf(stderr, "%s\n", w.c_str());
+  const auto replay = opened.run;
+  CHECK(replay && opened.error.empty() && opened.warnings.empty());
+  // Only what is asked for is read, and it is the same as in the whole.
+  const auto part = loadBag(bag, Topics{}, {Role::Odometry}).run;
+  CHECK(part && part->obstacles.empty() && part->waypoints.empty());
+  for (const auto& [name, v] : part->vehicles) {
+    CHECK(v.odometry.t == replay->vehicles.at(name).odometry.t && v.odometry.size() > 100);
+    CHECK(v.status.empty() && v.reference.empty() && v.prediction.empty() && v.battery.empty());
+  }
   for (const Dataset* d : {static_cast<const Dataset*>(&live), static_cast<const Dataset*>(replay.get())}) {
     CHECK(d->flying() == (std::vector<std::string>{"/px4_1", "/px4_2"}));
     CHECK(!d->obstacles.empty() && d->obstacles.v.back().size() == 3);
@@ -143,7 +153,9 @@ int main(int argc, char** argv) {
   std::filesystem::remove(bag / "metadata.yaml");
   for (const auto& entry : std::filesystem::directory_iterator(bag))
     std::filesystem::resize_file(entry.path(), std::filesystem::file_size(entry.path()) * 2 / 3);
-  const auto cut = loadBag(bag, Topics{}, error);
+  const Opened half = openRecording(bag, options);
+  const auto cut = half.run;
+  CHECK(!half.warnings.empty() && half.warnings[0] == kCutShort);
   CHECK(cut && cut->end() - cut->start() > 1);
   std::filesystem::remove_all(bag);
   std::puts("ok");

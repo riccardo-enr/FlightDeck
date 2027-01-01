@@ -99,16 +99,24 @@ class Log {
       bool unknown = flags[8] & ~1;
       for (int i = 9; i < 16; ++i) unknown |= flags[i] != 0;
       if (unknown) return "This log uses a newer format than FlightDeck understands";
-      if (flags[8] & 1)
-        for (int i = 0; i < 3; ++i)
-          if (const uint64_t offset = get<uint64_t>(flags + 16 + 8 * i); offset > starts.back() && offset < bytes_.size())
-            starts.push_back(size_t(offset));
+      for (int i = 0; flags[8] & 1 && i < 3; ++i) {
+        const uint64_t offset = get<uint64_t>(flags + 16 + 8 * i);
+        cut_ |= offset >= bytes_.size();
+        if (offset > starts.back() && offset < bytes_.size()) starts.push_back(size_t(offset));
+      }
     }
     starts.push_back(bytes_.size());
     // The message before an appended section can be cut short, so sections are read separately.
-    for (size_t i = 0; i + 1 < starts.size(); ++i) section(starts[i], starts[i + 1]);
+    for (size_t i = 0; i + 1 < starts.size(); ++i) section(starts[i], starts[i + 1], i + 2 == starts.size());
     dropStrayTimes();
     return "";
+  }
+
+  std::vector<std::string> warnings() const {
+    std::vector<std::string> w;
+    if (cut_) w.push_back(kCutShort);
+    if (damaged_) w.push_back(kDamaged);
+    return w;
   }
 
   const Topic* topic(const std::string& name) const {
@@ -130,25 +138,27 @@ class Log {
   }
 
  private:
-  void section(size_t at, size_t end) {
+  void section(size_t at, size_t end, bool last) {
     while (at + 3 <= end) {
       const size_t size = get<uint16_t>(bytes_.data() + at);
       const uint8_t type = bytes_[at + 2];
       if (!std::strchr("BFIMPQALCDRSOT", type) || !type || !size) {
-        // Damaged: carry on from the next sync message.
+        // Carry on from the next sync message.
+        damaged_ = true;
         const auto from = bytes_.begin() + long(at), to = bytes_.begin() + long(end);
         const auto sync = std::search(from + 1, to, std::begin(kSync), std::end(kSync));
         if (sync == to) return;
         at = size_t(sync - bytes_.begin()) + sizeof kSync;
         continue;
       }
-      if (at + 3 + size > end) return;
+      if (at + 3 + size > end) break;
       const uint8_t* p = bytes_.data() + at + 3;
       if (type == 'F') format({reinterpret_cast<const char*>(p), size});
       if (type == 'A' && size > 3) subscribe(get<uint16_t>(p + 1), p[0], {reinterpret_cast<const char*>(p + 3), size - 3});
       if (type == 'D' && size > 10) data(get<uint16_t>(p), {p + 2, size - 2});
       at += 3 + size;
     }
+    if (at < end) (last ? cut_ : damaged_) = true;
   }
 
   // Only the first instance of each topic, which is the one PX4 uses unless a sensor fails.
@@ -200,7 +210,7 @@ class Log {
     const auto middle = times.begin() + long(times.size() / 2);
     std::nth_element(times.begin(), middle, times.end());
     for (auto& [name, t] : topics_)
-      std::erase_if(t.messages, [&](const auto& m) { return std::abs(m.first - *middle) > 86400; });
+      if (std::erase_if(t.messages, [&](const auto& m) { return std::abs(m.first - *middle) > 86400; })) damaged_ = true;
   }
 
   size_t sizeOf(const std::string& type, int depth) const {
@@ -217,6 +227,7 @@ class Log {
   }
 
   Bytes bytes_;
+  bool cut_ = false, damaged_ = false;
   std::map<std::string, Layout> layouts_;
   std::map<std::string, Topic> topics_;
   std::vector<Topic*> subscriptions_ = std::vector<Topic*>(65536);  // by message ID, into topics_
@@ -297,11 +308,11 @@ bool addLemniscate(Vehicle& v, const Lemniscate& shape) {
   return false;
 }
 
-std::shared_ptr<Dataset> loadUlog(const std::string& path, std::string& error) {
+Opened loadUlog(const std::string& path) {
   Bytes bytes;
-  if (!readFile(path, bytes)) { error = "Could not open " + path; return {}; }
+  if (!readFile(path, bytes)) return {{}, {}, "Could not open this file"};
   Log log(std::move(bytes));
-  if (error = log.parse(); !error.empty()) return {};
+  if (const std::string error = log.parse(); !error.empty()) return {{}, {}, error};
 
   auto dataset = std::make_shared<Dataset>();
   Vehicle v;
@@ -358,9 +369,9 @@ std::shared_ptr<Dataset> loadUlog(const std::string& path, std::string& error) {
       v.estimatorOk.add(t, ok);
     };
   });
-  if (!v.flying()) { error = "No position or attitude in " + path; return {}; }
+  if (!v.flying()) return {{}, {}, "No position or attitude in this log"};
   dataset->vehicles[""] = std::move(v);
-  return dataset;
+  return {dataset, log.warnings(), ""};
 }
 
 }  // namespace fd

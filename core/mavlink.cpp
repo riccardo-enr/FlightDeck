@@ -231,11 +231,12 @@ void MavDecoder::apply(const MavFrame& f, double t, Dataset& data) {
   }
 }
 
-std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error) {
+Opened loadTlog(const std::string& path) {
   std::vector<uint8_t> bytes;
-  if (!readFile(path, bytes)) { error = "Could not open " + path; return {}; }
+  if (!readFile(path, bytes)) return {{}, {}, "Could not open this file"};
   struct Packet { double t; size_t at, size; };
   std::vector<Packet> packets;  // where they are, because decoded frames need far more memory
+  bool checked = false, damaged = false;
   size_t at = 0;
   while (at + 8 + 2 < bytes.size()) {
     uint64_t us = 0;
@@ -245,15 +246,18 @@ std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error) {
     size_t total = 0;
     if (p[0] == 0xFD && left > 2) total = size_t(p[1]) + 12 + (p[2] & 1 ? 13 : 0);
     if (p[0] == 0xFE) total = size_t(p[1]) + 8;
-    if (!total) { ++at; continue; }  // damaged: look for the next record
+    if (!total) { ++at, damaged = true; continue; }  // look for the next record
     if (total > left) break;         // cut off mid-record
     bool good = false;
-    MavParser().feed(p, total, [&](MavFrame&&) {
+    MavParser().feed(p, total, [&](MavFrame&& f) {
       good = true;
+      checked |= crcExtra(f.message) >= 0;
       packets.push_back({double(us) / 1e6, at + 8, total});
     });
     at += good ? 8 + total : 1;
+    damaged |= !good;
   }
+  if (!checked) return {};
   // The checksum does not cover the log's own timestamps. Drop any far from the rest, because one
   // damaged value would stretch the flight over centuries.
   std::vector<double> times;
@@ -265,8 +269,13 @@ std::shared_ptr<Dataset> loadTlog(const std::string& path, std::string& error) {
   for (const Packet& p : packets)
     if (std::abs(p.t - *middle) < 86400)
       MavParser().feed(bytes.data() + p.at, p.size, [&](MavFrame&& f) { decoder.apply(f, p.t, *data); });
-  if (data->flying().empty()) { error = "No vehicle telemetry in " + path; return {}; }
-  return data;
+    else
+      damaged = true;
+  if (data->flying().empty()) return {{}, {}, "No vehicle telemetry in this recording"};
+  Opened o{data, {}, ""};
+  if (at < bytes.size()) o.warnings.push_back(kCutShort);
+  if (damaged) o.warnings.push_back(kDamaged);
+  return o;
 }
 
 }  // namespace fd
