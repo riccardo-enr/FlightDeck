@@ -19,7 +19,9 @@ with tempfile.TemporaryDirectory(prefix="flightdeck-") as tmp:
     launcher = Path(tmp, "flightdeck")
     launcher.write_text(f'#!/bin/sh\necho $$ > "{pid_file}"\nexec "{program}" --mavlink 14999\n')
     launcher.chmod(0o755)
-    env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp, "PATH": f"{tmp}:{os.environ['PATH']}"}
+    home = Path(tmp, "home")  # recordings go to ~/flightdeck, and the launcher above has that name in tmp
+    home.mkdir()
+    env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": str(home), "PATH": f"{tmp}:{os.environ['PATH']}"}
     if "DISPLAY" not in env:
         env |= {"QT_QPA_PLATFORM": "offscreen", "QT_QPA_PLATFORMTHEME": "none"}  # the GTK theme needs a display
     server = subprocess.Popen([sys.executable, here.parent / "flightdeck_mcp.py"], stdin=subprocess.PIPE,
@@ -103,6 +105,31 @@ with tempfile.TemporaryDirectory(prefix="flightdeck-") as tmp:
         assert len(Path(tmp, "segment.csv").read_text().splitlines()) > 100
         refused("export_csv", "exists already", path="segment.csv")
         assert len(call("close_run", run=2)["runs"]) == 2
+
+        # The command that launch files run switches the open window, without a display.
+        def switch(folder):
+            done = subprocess.run([program, "--project", folder], env=bare, cwd=tmp, capture_output=True, text=True, timeout=20)
+            return done.returncode, done.stderr
+
+        def project():
+            state = call("state")
+            return state["project"], state["task"]
+
+        for folder, text in (("explore", "name = 'Explore'\ntask = 'exploration'\n"), ("control", "name = 'Control'\n"),
+                             ("broken", "name = \n"), ("empty", None)):
+            Path(tmp, folder).mkdir()
+            if text:
+                Path(tmp, folder, "flightdeck.toml").write_text(text)
+        assert switch("explore") == (0, "") and project() == ("Explore", "exploration"), project()
+        assert switch(Path(tmp, "control")) == (0, "") and project() == ("Control", "control"), project()
+        for folder, expected, why in (("empty", 2, "no project file"), ("broken", 1, "line 1")):
+            code, said = switch(folder)
+            assert code == expected and why in said and project() == ("Control", "control"), (folder, code, said)
+        call("open", source="mavlink")
+        call("record", on=True)
+        code, said = switch("explore")
+        assert code == 1 and said.strip() and project() == ("Control", "control"), (code, said)
+        call("record", on=False)
         refused("close_run", "Run 0 is the live source", run=0)
     finally:
         server.stdin.close()

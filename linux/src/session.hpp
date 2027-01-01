@@ -61,9 +61,9 @@ class Session : public QObject {
   Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY viewChanged)
   Q_PROPERTY(int mavlinkPort READ mavlinkPort CONSTANT)
   // From the project's flightdeck.toml.
-  Q_PROPERTY(QString project READ project CONSTANT)
-  Q_PROPERTY(QString task READ task CONSTANT)  // "control" or "exploration"
-  Q_PROPERTY(int domain READ domain CONSTANT)  // -1 when ROS_DOMAIN_ID decides
+  Q_PROPERTY(QString project READ project NOTIFY projectChanged)
+  Q_PROPERTY(QString task READ task NOTIFY projectChanged)  // "control" or "exploration"
+  Q_PROPERTY(int domain READ domain NOTIFY projectChanged)  // -1 when ROS_DOMAIN_ID decides
   Q_PROPERTY(QVariantList obstacles READ obstacles NOTIFY obstaclesChanged)
   Q_PROPERTY(QVariantList waypoints READ waypoints NOTIFY waypointsChanged)
   Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
@@ -109,9 +109,9 @@ class Session : public QObject {
   double speed() const { return speed_; }
   void setSpeed(double speed);
   int mavlinkPort() const { return options_.mavlinkPort; }
-  QString project() const { return project_; }
-  QString task() const { return task_; }
-  int domain() const { return domain_; }
+  QString project() const { return project_.name; }
+  QString task() const { return project_.task; }
+  int domain() const { return project_.domain; }
   QVariantList obstacles() const;
   QVariantList waypoints() const;
   bool recording() const { return !recordingPath_.isEmpty(); }
@@ -120,6 +120,10 @@ class Session : public QObject {
   QString message() const { return message_; }
   QVariantMap comparison() const;  // empty before the first comparison
 
+  // Replaces every project setting and reconnects ROS 2. False, with a message and nothing changed,
+  // if the file cannot be read or a recording is running. A launch gives its own ROS_DOMAIN_ID, or -1 if it
+  // has none: it wins over the file's domain, and without either the domain is 0, whatever this window's is.
+  bool loadProject(const QString& path, std::optional<int> launchDomain = {});
   Q_INVOKABLE void open(const QUrl& file);
   Q_INVOKABLE void closeRun(int index);
   Q_INVOKABLE void toggleRecording();
@@ -145,6 +149,7 @@ class Session : public QObject {
   const fd::Comparison& comparisonResult() const { return comparison_; }
 
  signals:
+  void projectChanged();
   void overviewChanged();
   void hoverChanged();
   void runsChanged();
@@ -160,24 +165,29 @@ class Session : public QObject {
   void comparisonChanged();
 
  private:
+  struct Project {
+    QString name, task = "control";
+    int domain = -1;
+    fd::Topics topics;
+    std::map<std::string, fd::Vec3> offsets;
+    std::optional<fd::Lemniscate> lemniscate;  // reference to rebuild for .ulg logs
+  };
   struct Run { QString name; std::shared_ptr<fd::Dataset> data; };
   void tick();
   void place();  // keeps the cursor inside the data and the window around the cursor
   void refreshVehicles();
   void refreshOverview();
   void stopRecording();
-  void readConfig(const QString& path);
+  void openSource(const QString& source);  // also opens the current one again
+  bool readProject(const QString& path);
   void say(const QString& text);
 
   Options options_;
-  fd::Topics topics_;
-  std::map<std::string, fd::Vec3> offsets_;
-  std::optional<fd::Lemniscate> lemniscate_;  // reference to rebuild for .ulg logs
+  Project project_;
   std::deque<Run> runs_;  // the first is always the live source
   int run_ = 0, vehicle_ = 0, loading_ = 0;
   QStringList vehicleNames_;
-  QString source_, message_, recordingPath_, project_, task_ = "control";
-  int domain_ = -1;
+  QString source_, message_, recordingPath_;
   bool playing_ = true;
   double cursor_ = 0, viewStart_ = 0, window_ = 20;
   std::pair<double, double> segment_{0, 0};

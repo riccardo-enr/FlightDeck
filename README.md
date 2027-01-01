@@ -90,6 +90,7 @@ cmake --build build -j
 | `flightdeck`                             | Live ROS 2, or MAVLink on UDP port 14550 in a build without ROS 2 |
 | `flightdeck --mavlink 14540`             | Live MAVLink on another UDP port                                  |
 | `flightdeck --demo`                      | A simulated flight, with a second run to compare                  |
+| `flightdeck --project ~/my_project`      | The open window, switched to that project. Opens one if needed    |
 | `flightdeck run1.mcap log.ulg run2.tlog` | Recordings and PX4 logs. A rosbag2 directory also works           |
 
 - In the 3D view, drag to orbit, right-drag to pan and scroll to zoom.
@@ -133,6 +134,29 @@ coverage = "/uav/planner/coverage"
 
 `[topics]` renames any topic in the next section. `--config` picks another file,
 in TOML or JSON.
+
+To change project without closing the window:
+
+```sh
+flightdeck --project ~/my_project
+```
+
+It switches the open window to the `flightdeck.toml` in that folder, with its
+task, topics and domain, or opens a window if there is none. A
+`ROS_DOMAIN_ID` set where the command runs wins over the project's `domain`, and
+without either it is 0. A window that is recording refuses to switch.
+
+Add it to a project's ROS 2 launch file, and each launch switches the window:
+
+```python
+subprocess.Popen(["flightdeck", "--project", "/home/me/my_project"], start_new_session=True,
+                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+```
+
+- The launch must run on the same computer and as the same user as the window.
+- Use `Popen` as above, not `ExecuteProcess`, which would close a window it
+  opened when the launch ends.
+- With several windows open, the first one switches.
 
 ### Drive it from Claude
 

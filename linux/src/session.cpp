@@ -40,7 +40,10 @@ Session* Session::create(QQmlEngine*, QJSEngine*) {
 Session::Session(const Options& options, QObject* parent) : QObject(parent), options_(options) {
   instance = this;
   runs_.push_back({"Live", std::make_shared<fd::Dataset>()});
-  readConfig(options.config);
+  if (!options.config.isEmpty()) readProject(options.config);
+  // At startup a domain set in the shell wins, as in the projects' own launch scripts.
+  // A later switch names its project, so there the project's domain wins.
+  if (qEnvironmentVariableIsSet("ROS_DOMAIN_ID")) project_.domain = -1;
   setSource(options.source);
   for (const QString& file : options.files) open(QUrl::fromLocalFile(QFileInfo(file).absoluteFilePath()));
   connect(&timer_, &QTimer::timeout, this, &Session::tick);
@@ -54,26 +57,27 @@ Session::~Session() {
   instance = nullptr;
 }
 
-void Session::readConfig(const QString& path) {
-  if (path.isEmpty()) return;
+bool Session::readProject(const QString& path) {
+  const auto refuse = [&](const QString& why) { say(why); return false; };
   QFile file(path);
-  if (!file.open(QIODevice::ReadOnly)) return say("Could not open " + path);
+  if (!file.open(QIODevice::ReadOnly)) return refuse("Could not open " + path);
   QJsonParseError error;
   QByteArray text = file.readAll();
   if (path.endsWith(".toml")) {
     std::string problem;
     text = QByteArray::fromStdString(fd::tomlToJson(text.toStdString(), problem));
-    if (!problem.empty()) return say(path + ", " + QString::fromStdString(problem));
+    if (!problem.empty()) return refuse(path + ", " + QString::fromStdString(problem));
   }
   const QJsonObject root = QJsonDocument::fromJson(text, &error).object();
-  if (error.error != QJsonParseError::NoError) return say(path + ": " + error.errorString());
-  project_ = root["name"].toString();
-  if (const QString task = root["task"].toString("control"); task == "control" || task == "exploration") task_ = task;
-  else say(path + ": task must be \"control\" or \"exploration\", not \"" + task + "\"");
+  if (error.error != QJsonParseError::NoError) return refuse(path + ": " + error.errorString());
+  Project next;
+  QStringList problems;  // settings that are ignored
+  next.name = root["name"].toString();
+  if (const QString task = root["task"].toString("control"); task == "control" || task == "exploration") next.task = task;
+  else problems << path + ": task must be \"control\" or \"exploration\", not \"" + task + "\"";
   if (const QString vehicle = root["vehicle"].toString("uav"); vehicle != "uav")
-    say(path + ": vehicle must be \"uav\", not \"" + vehicle + "\"");
-  // As in the projects' own launch scripts, a domain set in the shell wins.
-  if (!qEnvironmentVariableIsSet("ROS_DOMAIN_ID")) domain_ = root["domain"].toInt(-1);
+    problems << path + ": vehicle must be \"uav\", not \"" + vehicle + "\"";
+  next.domain = root["domain"].toInt(-1);
   const QJsonObject topics = root["topics"].toObject(), offsets = root["vehicle_offsets"].toObject();
   if (const QJsonObject shape = root["ulog_lemniscate"].toObject(); !shape.isEmpty()) {
     fd::Lemniscate l;
@@ -81,16 +85,34 @@ void Session::readConfig(const QString& path) {
     l.omega = shape["omega"].toDouble(l.omega);
     l.height = shape["height"].toDouble(l.height);
     l.startHeight = shape["start_height"].toDouble(l.startHeight);
-    lemniscate_ = l;
+    next.lemniscate = l;
   }
   for (auto it = topics.begin(); it != topics.end(); ++it)
-    if (!topics_.rename(it.key().toStdString(), it.value().toString().toStdString()))
-      say(path + ": unknown topic \"" + it.key() + "\"");
+    if (!next.topics.rename(it.key().toStdString(), it.value().toString().toStdString()))
+      problems << path + ": unknown topic \"" + it.key() + "\"";
   for (auto it = offsets.begin(); it != offsets.end(); ++it) {
     const QJsonArray a = it.value().toArray();
-    offsets_[it.key().toStdString()] = {float(a.at(0).toDouble()), float(a.at(1).toDouble()),
-                                        float(a.at(2).toDouble())};
+    next.offsets[it.key().toStdString()] = {float(a.at(0).toDouble()), float(a.at(1).toDouble()),
+                                            float(a.at(2).toDouble())};
   }
+  project_ = std::move(next);
+  say(problems.join("\n"));
+  return true;
+}
+
+bool Session::loadProject(const QString& path, std::optional<int> launchDomain) {
+  if (recording()) {
+    say("Stop the recording before switching project");
+    return false;
+  }
+  if (!readProject(path)) return false;
+  if (launchDomain) project_.domain = *launchDomain >= 0 ? *launchDomain : std::max(project_.domain, 0);
+  emit projectChanged();
+  if (source_ == "ros") openSource("ros");  // with the new domain and topics, and none of the old data
+  refreshOverview();
+  emit viewChanged();
+  emit frameChanged();
+  return true;
 }
 
 void Session::say(const QString& text) {
@@ -114,7 +136,10 @@ QStringList Session::sources() const {
 }
 
 void Session::setSource(const QString& source) {
-  if (source == source_ || !sources().contains(source)) return;
+  if (source != source_ && sources().contains(source)) openSource(source);
+}
+
+void Session::openSource(const QString& source) {
   stopRecording();
   mavlink_.reset();
 #ifdef FLIGHTDECK_ROS
@@ -129,7 +154,7 @@ void Session::setSource(const QString& source) {
       mavlink_ = std::make_unique<fd::MavListener>(options_.mavlinkPort);
     }
 #ifdef FLIGHTDECK_ROS
-    if (source == "ros") ros_ = std::make_unique<fd::RosListener>(topics_, domain_);
+    if (source == "ros") ros_ = std::make_unique<fd::RosListener>(project_.topics, project_.domain);
 #endif
   } catch (const std::exception& e) {
     say(QString::fromUtf8(e.what()));
@@ -270,8 +295,8 @@ const fd::Vehicle* Session::vehicleAt(int index) const {
 }
 
 fd::Vec3 Session::offset(int vehicle) const {
-  const auto it = offsets_.find(vehicleNames_.value(vehicle).toStdString());
-  return it == offsets_.end() ? fd::Vec3{} : it->second;
+  const auto it = project_.offsets.find(vehicleNames_.value(vehicle).toStdString());
+  return it == project_.offsets.end() ? fd::Vec3{} : it->second;
 }
 
 QVariantMap Session::pose(int index) const {
@@ -322,7 +347,7 @@ QVariantMap Session::telemetry() const {
   if (const auto* e = v->estimatorOk.at(t, 5)) m["estimator"] = bool(*e);
   if (const auto* r = v->roundTripMs.at(t, 5)) m["link"] = QString("%1 ms round trip").arg(*r, 0, 'f', 1);
   if (const auto* p = v->packetLoss.at(t, 5)) m["link"] = QString("%1% loss").arg(*p, 0, 'f', 1);
-  if (task_ == "exploration") {
+  if (project_.task == "exploration") {
     if (const auto* c = data().coverage.at(t, 1e9)) m["coverage"] = *c;
     double flown = 0;
     // Steps of 0.1 s, so that estimator noise at 100 Hz does not add up.
@@ -354,7 +379,7 @@ void Session::refreshOverview() {
   events_.clear();
   overviewAt_ = end();
   if (const fd::Vehicle* v = current()) {
-    if (const auto& c = data().coverage; task_ == "exploration" && !c.empty())
+    if (const auto& c = data().coverage; project_.task == "exploration" && !c.empty())
       // Coverage may come once a second, which would draw as gaps. It holds until the next one.
       for (double t = c.t.front(); t <= v->end(); t += 0.25) {
         overview_.t.push_back(t);
@@ -477,7 +502,7 @@ void Session::open(const QUrl& url) {
   const QString path = url.toLocalFile();
   ++loading_;
   emit loadingChanged();
-  QThreadPool::globalInstance()->start([this, path, options = fd::OpenOptions{lemniscate_, fd::bagReader(topics_)}] {
+  QThreadPool::globalInstance()->start([this, path, options = fd::OpenOptions{project_.lemniscate, fd::bagReader(project_.topics)}] {
     const fd::Opened opened = fd::openRecording(path.toStdString(), options);
     QMetaObject::invokeMethod(this, [this, path, opened] {
       --loading_;

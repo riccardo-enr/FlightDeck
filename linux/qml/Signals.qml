@@ -7,7 +7,9 @@ Rectangle {
     id: root
     readonly property var t: Session.telemetry
     readonly property bool exploring: Session.task === "exploration"
-    property var chosen: exploring ? [7, 8, 9] : [0, 1, 4, 5, 8, 9]
+    readonly property var suited: exploring ? [7, 8, 9] : [0, 1, 4, 5, 8, 9]
+    property var chosen: suited
+    onSuitedChanged: chosen = suited // a project for another task replaces what was picked by hand
     // Signals this vehicle never reported would only take space from the others.
     readonly property var plots: chosen.filter(s => Session.available.includes(s))
     color: Theme.surface

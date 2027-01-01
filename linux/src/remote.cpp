@@ -1,6 +1,7 @@
 #include "remote.hpp"
 
 #include <QBuffer>
+#include <QDeadlineTimer>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -35,11 +36,27 @@ std::optional<int> indexIn(const QJsonObject& request, const char* key, qsizetyp
   return v ? std::optional(int(*v)) : std::nullopt;
 }
 
+QString socketPath() {
+  return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/flightdeck.sock";
+}
+
 double rounded(double v) { return std::round(v * 1e4) / 1e4; }  // NaN becomes null in JSON
 }  // namespace
 
+std::optional<QJsonObject> askOpenWindow(const QJsonObject& request) {
+  QLocalSocket window;
+  window.connectToServer(socketPath());
+  if (!window.waitForConnected(200)) return {};
+  window.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+  const QDeadlineTimer deadline(5000);
+  while (!window.canReadLine())
+    if (!window.waitForReadyRead(int(deadline.remainingTime())))
+      return QJsonObject{{"error", "The open FlightDeck window did not answer"}};
+  return QJsonDocument::fromJson(window.readLine()).object();
+}
+
 Remote::Remote(Session& session, QQuickWindow& window) : session_(session), window_(window) {
-  const QString path = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/flightdeck.sock";
+  const QString path = socketPath();
   server_.setSocketOptions(QLocalServer::UserAccessOption);
   // ponytail: only the first window can be driven. Name the socket after the process if that is not enough.
   QLocalSocket other;
@@ -78,6 +95,11 @@ QJsonObject Remote::handle(const QJsonObject& request) {
   if (what == "screenshot") return screenshot();
   if (what == "compare") return compare(request);
   if (what == "open") open(request);
+  else if (what == "project") {
+    const QString path = request["path"].toString();
+    if (!QFileInfo(path).isAbsolute()) fail("The project file needs an absolute path");
+    if (!session_.loadProject(path, request["domain"].toInt(-1))) fail(session_.message());
+  }
   else if (what == "show") show(request);
   else if (what == "record") record(request["on"].toBool());
   else if (what == "export") exportCsv(request["path"].toString());
