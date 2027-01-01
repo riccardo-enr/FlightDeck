@@ -206,6 +206,7 @@ void applyUnchecked(const RosMessage& m, Dataset& data) {
       break;
     }
     case Role::Acceleration: v.accelerationCommand.add(m.t, 1); break;
+    case Role::Plan: v.plan.add(m.t, 1); break;
     case Role::Status: {
       const auto s = decode<VehicleStatus>(m);
       v.status.add(m.t, {s.arming_state == VehicleStatus::ARMING_STATE_ARMED, px4ModeName(s.nav_state)});

@@ -29,6 +29,7 @@ Topics::Topics()
           {"true_force", "", "geometry_msgs/msg/Vector3"},
           {"covariance", "/position_mppi/cc_viz", "visualization_msgs/msg/MarkerArray"},
           {"wind", "", "geometry_msgs/msg/Vector3"},
+          {"plan", "", ""},
       }} {}
 
 std::optional<TopicMatch> Topics::match(const std::string& topic, const std::string& type) const {
@@ -43,7 +44,7 @@ std::optional<TopicMatch> Topics::match(const std::string& topic, const std::str
   }
   for (int i = 0; i < kRoleCount; ++i) {
     const TopicSpec& spec = specs[size_t(i)];
-    if (spec.type != type || spec.name.empty()) continue;
+    if (spec.name.empty() || (!spec.type.empty() && spec.type != type)) continue;
     const auto endsWith = [&](const std::string& s) {
       return s.size() >= spec.name.size() &&
              s.compare(s.size() - spec.name.size(), spec.name.size(), spec.name) == 0;

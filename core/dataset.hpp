@@ -92,9 +92,10 @@ struct Series {
 };
 
 enum class Signal {
-  TrackingError, ForceX, ForceY, ForceZ, Thrust, RollRate, PitchRate, YawRate, SolverTime, Frequency
+  TrackingError, ForceX, ForceY, ForceZ, Thrust, RollRate, PitchRate, YawRate, SolverTime, Frequency,
+  PlannerFrequency
 };
-constexpr int kSignalCount = 10;
+constexpr int kSignalCount = 11;
 struct SignalInfo { const char* name; const char* unit; const char* column; };
 const SignalInfo& info(Signal s);
 
@@ -121,6 +122,7 @@ struct Vehicle {
   Series<Command> command;            // body-rate setpoints
   bool commandsAreSampled = false;    // MAVLink streams setpoints at its own rate
   Series<char> accelerationCommand;   // arrival times, for controllers that command acceleration
+  Series<char> plan;                  // arrival times of a planner's plans
   Series<float> solverMs;
   Series<float> battery;              // 0..1
   Series<Status> status;

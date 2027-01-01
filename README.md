@@ -201,6 +201,7 @@ namespace such as `/px4_1`, and PX4 version suffixes such as `_v4` are handled.
 | **Waypoints**                                  | `/waypoints`                                                                                                     | `nav_msgs/Path`                                                  |
 | **Explored map**                               | none, set `map`                                                                                                  | `sensor_msgs/PointCloud2` of occupied cell centres               |
 | **Explored volume**, %                         | none, set `coverage`                                                                                             | `std_msgs/Float32`                                               |
+| **Planner frequency**                          | none, set `plan`                                                                                                 | any, its workspace must be sourced                               |
 | **True force**, ENU, N                         | none, set `true_force`                                                                                           | `geometry_msgs/Vector3`                                          |
 | **True wind**, ENU, m/s                        | none, set `wind`                                                                                                 | `geometry_msgs/Vector3`                                          |
 | Predicted spread, with and without steering    | `/position_mppi/cc_viz`                                                                                          | `visualization_msgs/MarkerArray` of `SPHERE`                     |
@@ -271,7 +272,8 @@ Controller frequency is not shown, because PX4 logs only some of the setpoints.
   clock for `.ulg` logs.
 - ROS 2 times are when FlightDeck received each message, so link delay is
   included.
-- Controller frequency is the rate of received commands over the last second.
+- Controller and planner frequency are the rates of received commands and plans
+  over the last second. A simulator slower than real time makes them read low.
 - Comparison looks for the earliest place where run B follows the reference
   flown in run A's segment, which is trimmed to where run A has a reference. If
   the references differ by more than 25 cm on average, or run B stops before the

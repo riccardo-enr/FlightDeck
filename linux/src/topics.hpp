@@ -10,14 +10,14 @@ namespace fd {
 enum class Role {
   Odometry, Rates, Acceleration, Status, Battery, Gps, Estimator, Timesync,
   Reference, ReferencePath, Prediction, Samples, SolverTime, Force, Obstacles, Waypoints,
-  Map, Coverage, TrueForce, Covariance, Wind
+  Map, Coverage, TrueForce, Covariance, Wind, Plan
 };
-constexpr int kRoleCount = 21;
+constexpr int kRoleCount = 22;
 
 struct TopicSpec {
   std::string key;   // name in the config file
   std::string name;  // relative to the vehicle namespace
-  std::string type;
+  std::string type;  // empty: any, for topics that are only counted
   bool px4 = false;     // may carry a message version suffix such as _v4
   bool global = false;  // shared by all vehicles, so not namespaced
 };

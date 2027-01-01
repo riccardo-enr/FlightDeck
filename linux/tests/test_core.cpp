@@ -34,8 +34,13 @@ void errorsAndFrequency() {
   CHECK(v.frequencyAt(1004.5) == 0);
   CHECK(std::isnan(v.value(Signal::SolverTime, 1002)));
   CHECK(!v.referenceAt(1006.0));  // a stale reference is not held forever
+  CHECK(!v.has(Signal::PlannerFrequency) && v.curve(Signal::PlannerFrequency, 1000, 1005).t.empty());
+  for (int i = 0; i < 30; ++i) v.plan.add(1000 + i * 0.1, 1);
+  CHECK(near(v.value(Signal::PlannerFrequency, 1002.5), 10, 0.1));
+  CHECK(v.value(Signal::PlannerFrequency, 1004.5) == 0);  // no plans after 1003
+  CHECK(!v.curve(Signal::PlannerFrequency, 1001, 1002).t.empty());
   v.commandsAreSampled = true;
-  CHECK(std::isnan(v.frequencyAt(1002.5)));
+  CHECK(std::isnan(v.frequencyAt(1002.5)) && v.curve(Signal::Frequency, 1000, 1005).t.empty());
 }
 
 void events() {
@@ -155,6 +160,8 @@ void topicNames() {
   CHECK(custom.rename("force", "/hosm/force") && !custom.rename("nope", "/x"));
   CHECK(!custom.match("/cells", "sensor_msgs/msg/PointCloud2"));  // no default name
   CHECK(custom.rename("map", "cells") && custom.match("/cells", "sensor_msgs/msg/PointCloud2")->role == Role::Map);
+  CHECK(!custom.match("/uav/planner/plan", "my_msgs/msg/Plan"));
+  CHECK(custom.rename("plan", "/uav/planner/plan") && custom.match("/uav/planner/plan", "my_msgs/msg/Plan")->role == Role::Plan);
   std::string error;
   CHECK(tomlToJson("domain = 42\n[topics]\nmap = '/cells'\n", error).find("\"/cells\"") != std::string::npos && error.empty());
   CHECK(tomlToJson("name = 'a'\ntask = \n", error).empty() && error.rfind("line 2", 0) == 0);

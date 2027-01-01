@@ -19,10 +19,24 @@ const std::array<SignalInfo, kSignalCount> kSignals{{
     {"Yaw rate", "°/s", "yaw_rate_dps"},
     {"Solver time", "ms", "solver_ms"},
     {"Controller frequency", "Hz", "controller_hz"},
+    {"Planner frequency", "Hz", "planner_hz"},
 }};
 
 double axis(Vec3 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
 int rateAxis(Signal s) { return int(s) - int(Signal::RollRate); }
+// Arrivals per second over the trailing second.
+double arrivalRate(const std::vector<double>& times, double t) {
+  const auto first = std::upper_bound(times.begin(), times.end(), t - 1.0);
+  const auto last = std::upper_bound(first, times.end(), t);
+  const auto n = last - first;
+  if (times.empty() || times.front() > t - 0.3) return kNaN;  // too few to judge yet
+  if (n < 2) return 0;
+  const double span = *(last - 1) - *first, period = span / double(n - 1);
+  if (period <= 0) return 0;
+  // A stalled sender must read low even while old messages are still inside the window.
+  return double(n - 1) / (t - *(last - 1) > 2 * period ? t - *first : span);
+}
+
 bool isRate(Signal s) { return s >= Signal::RollRate && s <= Signal::YawRate; }
 
 template <class T, class F>
@@ -100,16 +114,7 @@ std::optional<Vec3> Vehicle::referenceAt(double t, size_t& next) const {
 
 double Vehicle::frequencyAt(double t) const {
   if (commandsAreSampled) return kNaN;
-  const auto& times = command.empty() ? accelerationCommand.t : command.t;
-  const auto first = std::upper_bound(times.begin(), times.end(), t - 1.0);
-  const auto last = std::upper_bound(first, times.end(), t);
-  const auto n = last - first;
-  if (times.empty() || times.front() > t - 0.3) return kNaN;  // too few commands to judge yet
-  if (n < 2) return 0;
-  const double span = *(last - 1) - *first, period = span / double(n - 1);
-  if (period <= 0) return 0;
-  // A stalled controller must read low even while old commands are still inside the window.
-  return double(n - 1) / (t - *(last - 1) > 2 * period ? t - *first : span);
+  return arrivalRate(command.empty() ? accelerationCommand.t : command.t, t);
 }
 
 bool Vehicle::has(Signal s) const {
@@ -118,6 +123,7 @@ bool Vehicle::has(Signal s) const {
   if (s == Signal::Thrust) return !command.empty();
   if (s == Signal::SolverTime) return !solverMs.empty();
   if (s == Signal::Frequency) return !commandsAreSampled && !(command.empty() && accelerationCommand.empty());
+  if (s == Signal::PlannerFrequency) return !plan.empty();
   return !force.empty();
 }
 
@@ -140,6 +146,7 @@ double Vehicle::value(Signal s, double t) const {
     return m ? *m : kNaN;
   }
   if (s == Signal::Frequency) return frequencyAt(t);
+  if (s == Signal::PlannerFrequency) return arrivalRate(plan.t, t);
   const auto* f = force.at(t);
   return f ? axis(*f, int(s) - int(Signal::ForceX)) : kNaN;
 }
@@ -158,13 +165,13 @@ Curve Vehicle::curve(Signal s, double from, double to) const {
     return collect(command, from, to, [](double, const Command& c) { return c.thrust * 100.0; });
   if (s == Signal::SolverTime)
     return collect(solverMs, from, to, [](double, float ms) { return double(ms); });
-  if (s == Signal::Frequency) {
+  if (s == Signal::Frequency || s == Signal::PlannerFrequency) {
     Curve c;
-    if (!flying() || commandsAreSampled) return c;
+    if (!flying() || !has(s)) return c;
     const double lo = std::max(from, start()), hi = std::min(to, end());
     for (long k = long(std::ceil(lo * 10)); k <= long(std::floor(hi * 10)); ++k) {
       c.t.push_back(double(k) / 10);
-      c.v.push_back(frequencyAt(double(k) / 10));
+      c.v.push_back(value(s, double(k) / 10));
     }
     return c;
   }
@@ -185,7 +192,7 @@ void Vehicle::trim(double before) {
   odometry.trim(before); attitude.trim(before); reference.trim(before); referencePath.trim(before);
   prediction.trim(before); samples.trim(before); covariance.trim(before); force.trim(before);
   trueForce.trim(before); wind.trim(before); command.trim(before);
-  accelerationCommand.trim(before); solverMs.trim(before); battery.trim(before);
+  accelerationCommand.trim(before); plan.trim(before); solverMs.trim(before); battery.trim(before);
   status.trim(before); gps.trim(before); estimatorOk.trim(before); roundTripMs.trim(before);
   packetLoss.trim(before);
 }
