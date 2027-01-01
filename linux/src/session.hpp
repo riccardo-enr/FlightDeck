@@ -14,6 +14,7 @@
 #include <memory>
 
 #include "analysis.hpp"
+#include "comparison.hpp"
 #include "dataset.hpp"
 #include "demo.hpp"
 #include "listener.hpp"
@@ -117,7 +118,7 @@ class Session : public QObject {
   bool canRecord() const;
   bool loading() const { return loading_ > 0; }
   QString message() const { return message_; }
-  QVariantMap comparison() const { return comparison_; }
+  QVariantMap comparison() const;  // empty before the first comparison
 
   Q_INVOKABLE void open(const QUrl& file);
   Q_INVOKABLE void closeRun(int index);
@@ -141,7 +142,7 @@ class Session : public QObject {
   // Tracking error over the whole run, or altitude when there is no reference.
   const fd::Curve& overview() const { return overview_; }
   const std::vector<fd::Event>& eventList() const { return events_; }
-  const std::pair<fd::Curve, fd::Curve>& comparisonCurves() const { return comparisonCurves_; }
+  const fd::Comparison& comparisonResult() const { return comparison_; }
 
  signals:
   void overviewChanged();
@@ -184,8 +185,8 @@ class Session : public QObject {
   fd::Curve overview_;
   std::vector<fd::Event> events_;
   double overviewAt_ = 0, hover_ = fd::kNaN, speed_ = 1;
-  QVariantMap comparison_;
-  std::pair<fd::Curve, fd::Curve> comparisonCurves_;
+  fd::Comparison comparison_;
+  double comparedStartA_ = 0, comparedStartB_ = 0;  // of the two runs
 
   std::unique_ptr<fd::MavListener> mavlink_;
   fd::MavDecoder mavDecoder_;

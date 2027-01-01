@@ -98,8 +98,9 @@ void PlotItem::paint(QPainter* p) {
   fd::Curve main, other;
   double from = 0, span = s.window();
   if (signal_ < 0) {
-    std::tie(main, other) = s.comparisonCurves();
-    span = std::max(0.1, s.comparison().value("duration").toDouble());
+    const fd::Comparison& c = s.comparisonResult();
+    main = c.errorA, other = c.errorB;
+    span = std::max(0.1, c.duration);
   } else {
     from = s.viewStart();
     if (const fd::Vehicle* v = s.current()) {

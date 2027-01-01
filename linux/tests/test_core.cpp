@@ -5,6 +5,7 @@
 
 #include "analysis.hpp"
 #include "check.hpp"
+#include "comparison.hpp"
 #include "demo.hpp"
 #include "flightdeck.h"
 #include "mavlink.hpp"
@@ -83,6 +84,63 @@ void matching() {
   Vehicle elsewhere;
   for (int i = 0; i < 4000; ++i) elsewhere.reference.add(i * 0.01, {50, 50, -2});
   CHECK(!matchSegment(a.vehicles[""], 1010, 1020, elsewhere).match);
+}
+
+double measure(const Comparison& c, const std::string& key, bool ofA) {
+  for (const Measure& m : c.measures)
+    if (m.key == key) return ofA ? m.a : m.b;
+  return kNaN;
+}
+
+// Flies along a curved reference from 10 s to `end`, `error` metres beside it. Airborne from 0 s.
+Vehicle tracker(double end, float error, double shift = 0) {
+  Vehicle v;
+  for (int i = 0; i * 0.02 <= end; ++i) {
+    const double t = i * 0.02, s = std::max(0.0, t - 10);
+    const Vec3 r{float(s * s * 0.1), float(s), -2};
+    if (t >= 10) v.reference.add(t + shift, r);
+    v.odometry.add(t + shift, {r + Vec3{0, 0, error}, {}});
+  }
+  return v;
+}
+
+void comparing() {
+  const Vehicle a = tracker(30, 0.1f), b = tracker(30, 0.2f, 100);
+  const auto whole = compareTracking(a, {12, 20, true}, b);
+  CHECK(whole.error.empty() && near(whole.startA, 12, 1e-9) && near(whole.startB, 112, 0.01) && near(whole.duration, 8, 1e-9));
+  CHECK(near(measure(whole, "rmse_cm", true), 10, 0.1) && near(measure(whole, "rmse_cm", false), 20, 0.1));
+  CHECK(whole.errorA.t.front() >= 0 && whole.errorA.t.back() <= 8 && near(whole.errorB.v.back(), 20, 0.1));
+
+  // A selection is trimmed to the reference at both ends. Any other part moves to where it begins.
+  const auto trimmed = compareTracking(a, {4, 16, true}, b);
+  CHECK(trimmed.error.empty() && near(trimmed.startA, 10, 0.03) && near(trimmed.duration, 6, 0.03));
+  const auto tail = compareTracking(a, {25, 90, true}, b);
+  CHECK(tail.error.empty() && near(tail.duration, 5, 0.03));
+  const auto moved = compareTracking(a, {0, 8, false}, b);
+  CHECK(moved.error.empty() && near(moved.startA, 10, 0.03) && near(moved.duration, 8, 0.03));
+
+  CHECK(compareTracking(a, {1, 5, true}, b).error == "Run A has no reference in this part");
+  CHECK(compareTracking(Vehicle{}, {0, 5, true}, b).error == "Run A has no reference");
+  CHECK(compareTracking(a, {12, 20, true}, Vehicle{}).error == "Run B has no reference");
+
+  // Run B stops early, or crashes while its reference goes on.
+  const auto early = compareTracking(a, {10, 20, true}, tracker(15, 0.1f));
+  CHECK(early.measures.empty() && early.error.find("only 5.0 s") != std::string::npos);
+  Vehicle crashed = b;
+  const size_t kept = crashed.odometry.lower(115);
+  crashed.odometry.t.resize(kept), crashed.odometry.v.resize(kept);
+  CHECK(compareTracking(a, {10, 20, true}, crashed).error.find("no position") != std::string::npos);
+
+  // A short gap in the reference is allowed, a long one is not.
+  const auto withGap = [&](double length) {
+    Vehicle v;
+    v.odometry = a.odometry;
+    for (size_t i = 0; i < a.reference.size(); ++i)
+      if (const double t = a.reference.t[i]; t < 14 || t > 14 + length) v.reference.add(t, a.reference.v[i]);
+    return compareTracking(v, {10, 20, true}, b);
+  };
+  CHECK(withGap(1.5).error.empty());
+  CHECK(!withGap(5).error.empty());
 }
 
 void topicNames() {
@@ -317,6 +375,7 @@ int main(int argc, char** argv) {
   events();
   attitude();
   matching();
+  comparing();
   topicNames();
   trimming();
   exporting();

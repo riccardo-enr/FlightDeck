@@ -183,21 +183,14 @@ QJsonObject Remote::compare(const QJsonObject& request) {
                             Q_ARG(QVariant, *b), Q_ARG(QVariant, vehicleB));
   const QVariantMap result = session_.comparison();
   if (result.contains("error")) fail(result["error"].toString());
-  // In the order of Session::compare.
-  static const char* names[] = {"rmse_cm", "rmse_horizontal_cm", "rmse_vertical_cm", "peak_cm",
-                                "solver_mean_ms", "solver_peak_ms", "controller_mean_hz"};
-  const auto stats = [&](const char* run) {
-    const QVariantList values = result[run].toList();
-    QJsonObject o;
-    for (qsizetype i = 0; i < values.size(); ++i) o[QLatin1String(names[i])] = rounded(values[i].toDouble());
-    return o;
-  };
-  return {{"a", stats("a")},
-          {"b", stats("b")},
+  QJsonObject runA, runB;
+  for (const fd::Measure& m : session_.comparisonResult().measures) runA[m.key] = rounded(m.a), runB[m.key] = rounded(m.b);
+  return {{"a", runA},
+          {"b", runB},
           {"start_a", rounded(result["startA"].toDouble())},
           {"start_b", rounded(result["startB"].toDouble())},
           {"duration", rounded(result["duration"].toDouble())},
-          {"reference_difference_cm", rounded(result["residual"].toDouble())}};
+          {"reference_difference_cm", rounded(result["referenceDifference"].toDouble())}};
 }
 
 void Remote::record(bool on) {

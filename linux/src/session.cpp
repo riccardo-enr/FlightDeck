@@ -554,13 +554,25 @@ QStringList Session::vehiclesOf(int run) const {
 }
 
 void Session::clearComparison() {
-  comparison_.clear();
-  comparisonCurves_ = {};
+  comparison_ = {};
   emit comparisonChanged();
 }
 
+QVariantMap Session::comparison() const {
+  const fd::Comparison& c = comparison_;
+  if (!c.error.empty()) return {{"error", QString::fromStdString(c.error)}};
+  if (c.measures.empty()) return {};
+  QVariantList measures;
+  for (const fd::Measure& m : c.measures)
+    measures << QVariantMap{{"key", m.key}, {"name", m.name}, {"unit", m.unit}, {"better", int(m.better)}, {"a", m.a}, {"b", m.b}};
+  return {{"measures", measures},
+          {"duration", c.duration},
+          {"startA", c.startA - comparedStartA_},
+          {"startB", c.startB - comparedStartB_},
+          {"referenceDifference", c.referenceDifference * 100}};
+}
+
 void Session::compare(int runA, int vehicleA, int runB, int vehicleB) {
-  clearComparison();
   const auto find = [this](int run, int vehicle) -> const fd::Vehicle* {
     if (run < 0 || run >= int(runs_.size())) return nullptr;
     const auto& d = *runs_[size_t(run)].data;
@@ -568,37 +580,17 @@ void Session::compare(int runA, int vehicleA, int runB, int vehicleB) {
     return vehicle >= 0 && vehicle < int(names.size()) ? &d.vehicles.at(names[size_t(vehicle)]) : nullptr;
   };
   const fd::Vehicle *a = find(runA, vehicleA), *b = find(runB, vehicleB);
-  const auto fail = [this](const QString& text) {
-    comparison_ = {{"error", text}};
-    emit comparisonChanged();
-  };
-  if (!a || !b) return fail("Choose two runs with vehicle data");
-  if (a == b) return fail("Choose two different runs or vehicles");
-  // The segment marked on the Flight page applies when run A is the run shown there.
-  double from = a->start(), to = a->end();
-  if (runA == run_) {
-    from = hasSegment() ? segment_.first : viewStart_;
-    to = hasSegment() ? segment_.second : std::min(viewStart_ + window_, a->end());
-    // A recording opens before takeoff, where there is no reference to compare yet.
-    if (!hasSegment() && !a->reference.empty() && from < a->reference.t.front()) {
-      from = a->reference.t.front();
-      to = std::min(from + window_, a->end());
-    }
+  comparison_ = {};
+  if (!a || !b) comparison_.error = "Choose two runs with vehicle data";
+  else if (a == b) comparison_.error = "Choose two different runs or vehicles";
+  else {
+    // What the Flight page shows applies when run A is the run shown there.
+    fd::Wanted wanted{a->start(), a->end(), false};
+    if (runA == run_ && hasSegment()) wanted = {segment_.first, segment_.second, true};
+    else if (runA == run_) wanted = {viewStart_, viewStart_ + window_, false};
+    comparedStartA_ = runs_[size_t(runA)].data->start();
+    comparedStartB_ = runs_[size_t(runB)].data->start();
+    comparison_ = fd::compareTracking(*a, wanted, *b);
   }
-  const auto [match, error] = fd::matchSegment(*a, from, to, *b);
-  if (!match) return fail(QString::fromStdString(error));
-  const auto stats = [](const fd::Stats& s) {
-    return QVariantList{s.rmse, s.rmseXY, s.rmseZ, s.peak, s.solverMean, s.solverPeak, s.frequencyMean};
-  };
-  comparison_ = {{"a", stats(fd::segmentStats(*a, from, to))},
-                 {"b", stats(fd::segmentStats(*b, from + match->offset, to + match->offset))},
-                 {"duration", to - from},
-                 {"startA", from - runs_[size_t(runA)].data->start()},
-                 {"startB", from + match->offset - runs_[size_t(runB)].data->start()},
-                 {"residual", match->residual * 100}};
-  comparisonCurves_ = {a->curve(fd::Signal::TrackingError, from, to),
-                       b->curve(fd::Signal::TrackingError, from + match->offset, to + match->offset)};
-  for (double& t : comparisonCurves_.first.t) t -= from;
-  for (double& t : comparisonCurves_.second.t) t -= from + match->offset;
   emit comparisonChanged();
 }

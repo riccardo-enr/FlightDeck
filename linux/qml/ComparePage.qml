@@ -8,11 +8,7 @@ ColumnLayout {
     property bool active: false
     signal openRequested()
     readonly property var result: Session.comparison
-    readonly property bool ready: result.a !== undefined
-    // Name, unit, and whether a lower value is better.
-    readonly property var rows: [
-        ["Tracking RMSE", "cm", true], ["Horizontal RMSE", "cm", true], ["Vertical RMSE", "cm", true], ["Peak error", "cm", true],
-        ["Mean solver time", "ms", true], ["Peak solver time", "ms", true], ["Controller frequency", "Hz", false]]
+    readonly property bool ready: result.measures !== undefined
     spacing: 14
 
     function run() {
@@ -33,7 +29,7 @@ ColumnLayout {
         run()
     }
     function headline() {
-        const a = result.a[0], b = result.b[0]
+        const { a, b } = result.measures.find(m => m.key === "rmse_cm")
         if (isNaN(a) || isNaN(b)) return "Matched, but there is no tracking error to compare"
         if (Math.abs(a - b) < 0.05) return "Both runs track equally well"
         const better = a < b ? "A" : "B"
@@ -98,7 +94,7 @@ ColumnLayout {
             color: Theme.muted
             font.pixelSize: 13
             text: root.ready ? root.result.duration.toFixed(1) + " s of the same reference, from " + Theme.clock(root.result.startA)
-                    + " in A and " + Theme.clock(root.result.startB) + " in B. The references differ by " + root.result.residual.toFixed(1) + " cm on average."
+                    + " in A and " + Theme.clock(root.result.startB) + " in B. The references differ by " + root.result.referenceDifference.toFixed(1) + " cm on average."
                 : "FlightDeck takes the part of run A selected on the Flight page, or the part shown there, and finds where run B follows the same reference."
         }
     }
@@ -123,24 +119,23 @@ ColumnLayout {
                     }
                 }
                 Repeater {
-                    model: root.ready ? root.rows : []
+                    model: root.ready ? root.result.measures : []
                     ColumnLayout {
                         id: row
-                        required property int index
                         required property var modelData
-                        readonly property real a: root.result.a ? root.result.a[index] : NaN
-                        readonly property real b: root.result.b ? root.result.b[index] : NaN
+                        readonly property real a: modelData.a
+                        readonly property real b: modelData.b
                         readonly property real change: b - a
                         readonly property bool same: isNaN(change) || Math.abs(change) < 0.05
                         spacing: 0
                         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line; Layout.topMargin: 9; Layout.bottomMargin: 9 }
                         RowLayout {
-                            Text { text: row.modelData[0]; color: Theme.text; font.pixelSize: 13; Layout.fillWidth: true }
+                            Text { text: row.modelData.name; color: Theme.text; font.pixelSize: 13; Layout.fillWidth: true }
                             Mono { text: Theme.fixed(row.a, 1); font.pixelSize: 14; Layout.preferredWidth: 92; horizontalAlignment: Text.AlignRight }
                             Mono { text: Theme.fixed(row.b, 1); font.pixelSize: 14; Layout.preferredWidth: 92; horizontalAlignment: Text.AlignRight }
                             Mono {
-                                text: isNaN(row.change) ? "–" : (row.same ? "0.0" : (row.change > 0 ? "+" : "") + row.change.toFixed(1)) + " " + row.modelData[1]
-                                color: row.same ? Theme.muted : (row.change < 0) === row.modelData[2] ? Theme.good : Theme.bad
+                                text: isNaN(row.change) ? "–" : (row.same ? "0.0" : (row.change > 0 ? "+" : "") + row.change.toFixed(1)) + " " + row.modelData.unit
+                                color: row.same || !row.modelData.better ? Theme.muted : row.change * row.modelData.better > 0 ? Theme.good : Theme.bad
                                 font.pixelSize: 14
                                 Layout.preferredWidth: 92
                                 horizontalAlignment: Text.AlignRight

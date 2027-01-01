@@ -245,8 +245,9 @@ Controller frequency is not shown, because PX4 logs only some of the setpoints.
   included.
 - Controller frequency is the rate of received commands over the last second.
 - Comparison looks for the earliest place where run B follows the reference
-  flown in run A's segment. If the references differ by more than 25 cm on
-  average, it reports no match.
+  flown in run A's segment, which is trimmed to where run A has a reference. If
+  the references differ by more than 25 cm on average, or run B stops before the
+  end, it says so instead.
 
 ### Test
 

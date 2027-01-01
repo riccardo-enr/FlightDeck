@@ -18,7 +18,7 @@ qt_standard_project_setup()
 # ../core is shared with the iPhone app. Nothing in this library uses Qt or ROS.
 set(core ${CMAKE_CURRENT_SOURCE_DIR}/../core)
 add_library(flightdeck_core STATIC
-  ${core}/dataset.cpp ${core}/analysis.cpp ${core}/mavlink.cpp ${core}/ulog.cpp ${core}/flightdeck.cpp
+  ${core}/dataset.cpp ${core}/analysis.cpp ${core}/comparison.cpp ${core}/mavlink.cpp ${core}/ulog.cpp ${core}/flightdeck.cpp
   src/topics.cpp src/demo.cpp src/listener.cpp src/project.cpp)
 target_include_directories(flightdeck_core SYSTEM PRIVATE ${TOMLPLUSPLUS_INCLUDE})
 target_include_directories(flightdeck_core PUBLIC ${core} src)
