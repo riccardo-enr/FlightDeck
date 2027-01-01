@@ -84,10 +84,12 @@ Rectangle {
                 }
             }
         }
-        RowLayout {
-            Layout.preferredHeight: 24
+        // Anchors, because a RowLayout does not always make room when the button appears.
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: 24
             Text {
-                Layout.fillWidth: true
+                anchors { left: parent.left; right: clear.visible ? clear.left : parent.right; verticalCenter: parent.verticalCenter }
                 color: Theme.muted
                 font.pixelSize: 12
                 elide: Text.ElideRight
@@ -96,7 +98,16 @@ Rectangle {
                       : root.exploring ? "Drag across a plot to select a part to export."
                       : "Measured over the time shown. Drag across a plot to select a part."
             }
-            Btn { visible: Session.hasSegment; implicitHeight: 24; text: "Clear selection"; quiet: true; tint: Theme.accent; onClicked: Session.setSegment(0, 0) }
+            Btn {
+                id: clear
+                anchors.right: parent.right
+                visible: Session.hasSegment
+                implicitHeight: 24
+                text: "Clear selection"
+                quiet: true
+                tint: Theme.accent
+                onClicked: Session.setSegment(0, 0)
+            }
         }
 
         Repeater {
