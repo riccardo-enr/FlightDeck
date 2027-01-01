@@ -90,7 +90,8 @@ int fd_live_next(fd_live* live, fd_state* state) {
 fd_run* fd_run_open(const char* path, char* error, size_t errorSize) {
   Opened opened = openRecording(path);
   if (!opened.run) {
-    std::snprintf(error, errorSize, "%s", opened.error.c_str());
+    // The app shows the path at the end as the file's name.
+    std::snprintf(error, errorSize, "%s: %s", opened.error.c_str(), path);
     return nullptr;
   }
   auto run = std::make_unique<fd_run>();
