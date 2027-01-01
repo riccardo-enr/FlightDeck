@@ -100,7 +100,7 @@ ApplicationWindow {
                 Item {
                     ComparePage {
                         id: comparePage
-                        anchors { fill: parent; margins: 14 }
+                        anchors.fill: parent
                         active: window.page === 1
                         onOpenRequested: openDialog.open()
                     }
