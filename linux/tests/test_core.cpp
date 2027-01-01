@@ -281,7 +281,7 @@ void globalPosition() {
 // The interface the iPhone app uses must give the same numbers.
 void cInterface(const std::string& dir) {
   char error[200] = "";
-  CHECK(!fd_run_open("/dev/null", error, sizeof error) && *error);
+  CHECK(!fd_run_open("/dev/null", error, sizeof error) && std::string(error).ends_with(" /dev/null"));
   fd_run* tlog = fd_run_open((dir + "/mavlink.tlog").c_str(), error, sizeof error);
   CHECK(tlog && fd_run_vehicles(tlog) == 2 && std::string(fd_run_vehicle(tlog, 1)) == "MAV 2");
   fd_run_free(tlog);
