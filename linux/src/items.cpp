@@ -5,7 +5,8 @@
 
 namespace {
 // Keep in step with Theme.qml.
-const QColor kIce("#4cc9f0"), kDim("#8b95a1"), kLine("#262c34"), kAmber("#ffb224"), kViolet("#b48cff");
+const QColor kMain("#f5d142"), kSecond("#56b4e9"), kDim("#a3a3a3"), kLine("#474747"), kGrid("#2b2b2b"),
+    kPlot("#161616"), kWarm("#ff7f50"), kViolet("#9a8fd0");
 constexpr double kAxisWidth = 46;
 
 Session* session() { return Session::create(nullptr, nullptr); }
@@ -15,6 +16,21 @@ QFont mono(int size) {
   f.setStyleHint(QFont::Monospace);
   f.setPixelSize(size);
   return f;
+}
+
+// The smallest of 1, 2 or 5 times a power of ten that is at least `least`.
+double roundStep(double least) {
+  const double power = std::pow(10, std::floor(std::log10(least)));
+  for (double m : {1.0, 2.0, 5.0})
+    if (m * power >= least * (1 - 1e-9)) return m * power;
+  return 10 * power;
+}
+
+// Steps people read times in. Labels need about 60 pixels each.
+double timeStep(double span, double width) {
+  for (double s : {1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800})
+    if (s / span * width >= 60) return s;
+  return 3600;
 }
 
 // Draws at most a minimum and a maximum per pixel column, so short spikes always show.
@@ -69,7 +85,7 @@ PlotItem::PlotItem(QQuickItem* parent) : QQuickPaintedItem(parent) {
   connect(session(), &Session::hoverChanged, this, redraw);
 }
 
-double PlotItem::plotWidth() const { return std::max(1.0, width() - kAxisWidth - 16); }
+double PlotItem::plotWidth() const { return std::max(1.0, width() - kAxisWidth - 8); }
 
 double PlotItem::timeAt(double x) const {
   return session()->viewStart() +
@@ -77,7 +93,7 @@ double PlotItem::timeAt(double x) const {
 }
 
 void PlotItem::paint(QPainter* p) {
-  const QRectF r(kAxisWidth, 6, plotWidth(), std::max(1.0, height() - 24));
+  const QRectF r(kAxisWidth, 1, plotWidth(), std::max(1.0, height() - (timeAxis_ ? 20 : 4)));
   const Session& s = *session();
   fd::Curve main, other;
   double from = 0, span = s.window();
@@ -104,31 +120,42 @@ void PlotItem::paint(QPainter* p) {
   high += pad;
   if (signal_ > 0) low = positive ? std::max(0.0, low - pad) : low - pad;
 
+  p->setRenderHint(QPainter::Antialiasing, false);  // straight lines stay sharp
+  p->fillRect(r, kPlot);
   if (s.hasSegment() && signal_ >= 0) {
     const auto x = [&](double t) { return r.left() + std::clamp((t - from) / span, 0.0, 1.0) * r.width(); };
-    QColor shade = kIce;
-    shade.setAlpha(28);
-    p->fillRect(QRectF(QPointF(x(s.segmentStart()), r.top()), QPointF(x(s.segmentEnd()), r.bottom())), shade);
+    p->fillRect(QRectF(QPointF(x(s.segmentStart()), r.top()), QPointF(x(s.segmentEnd()), r.bottom())), QColor(255, 255, 255, 26));
   }
   p->setFont(mono(10));
-  const QColor grid = kLine;
-  for (int i = 0; i <= 2; ++i) {
-    const double y = r.bottom() - r.height() * i / 2, value = low + (high - low) * i / 2;
-    p->setPen(grid);
+  const double rise = roundStep((high - low) / std::clamp(r.height() / 24, 1.0, 10.0));
+  const int digits = std::max(0, int(-std::floor(std::log10(rise) + 1e-9)));
+  for (double i = std::ceil(low / rise); i * rise <= high; ++i) {
+    const double y = r.bottom() - (i * rise - low) / (high - low) * r.height();
+    p->setPen(kGrid);
     p->drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
+    if (empty) continue;
+    p->setPen(kLine);
+    p->drawLine(QPointF(r.left() - 4, y), QPointF(r.left(), y));
     p->setPen(kDim);
-    if (!empty)
-      p->drawText(QRectF(0, y - 7, kAxisWidth - 6, 14), Qt::AlignRight | Qt::AlignVCenter,
-                  QString::number(value, 'f', high - low < 10 ? 1 : 0));
+    p->drawText(QRectF(0, std::clamp(y - 6, 0.0, height() - 12), kAxisWidth - 7, 12), Qt::AlignRight | Qt::AlignVCenter,
+                QString::number(i * rise + 0.0, 'f', digits));
   }
   // Time labels count from the start of the run, or of the segment when comparing.
-  const double base = signal_ < 0 ? 0 : from - s.start();
-  const double step = span <= 12 ? 2 : span <= 30 ? 5 : span <= 90 ? 15 : span <= 200 ? 30 : 60;
+  const double base = signal_ < 0 ? 0 : from - s.start(), step = timeStep(span, r.width());
   for (double t = std::ceil(base / step) * step; t <= base + span + 1e-6; t += step) {
     const double x = r.left() + (t - base) / span * r.width();
+    p->setPen(kGrid);
+    p->drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()));
+    if (!timeAxis_) continue;
+    p->setPen(kLine);
+    p->drawLine(QPointF(x, r.bottom()), QPointF(x, r.bottom() + 4));
     p->setPen(kDim);
-    p->drawText(QRectF(x - 30, r.bottom() + 3, 60, 14), Qt::AlignCenter, QString::number(t, 'f', 0) + " s");
+    p->drawText(QRectF(std::min(x - 30, width() - 60), r.bottom() + 5, 60, 12), Qt::AlignCenter, QString::number(t, 'f', 0) + " s");
   }
+  p->setPen(kLine);
+  p->setBrush(Qt::NoBrush);
+  p->drawRect(r);
+  p->setRenderHint(QPainter::Antialiasing, true);
   if (empty) {
     p->setPen(kDim);
     p->setFont(mono(11));
@@ -137,8 +164,8 @@ void PlotItem::paint(QPainter* p) {
   p->save();
   p->setClipRect(r.adjusted(0, -2, 0, 2));
   drawCurve(p, other, from, span, r, low, high,
-            signal_ < 0 || isForce ? QPen(kAmber, 1.6) : QPen(QColor(255, 255, 255, 130), 1, Qt::DashLine));
-  drawCurve(p, main, from, span, r, low, high, QPen(kIce, 1.6));
+            signal_ < 0 || isForce ? QPen(kSecond, 1.4) : QPen(QColor(255, 255, 255, 130), 1, Qt::DashLine));
+  drawCurve(p, main, from, span, r, low, high, QPen(kMain, 1.4));
   p->restore();
   if (signal_ >= 0 && s.current()) {
     const double x = r.left() + (s.cursor() - from) / span * r.width();
@@ -166,27 +193,37 @@ void TimelineItem::paint(QPainter* p) {
   const Session& s = *session();
   const double from = s.start(), span = std::max(0.001, s.end() - from);
   const auto x = [&](double t) { return std::clamp((t - from) / span, 0.0, 1.0) * width(); };
-  const QRectF r(0, 12, width(), std::max(1.0, height() - 14));
+  const QRectF r(0, 11, width(), std::max(1.0, height() - 26));
   p->setPen(Qt::NoPen);
   const auto band = [&](double a, double b, QColor color, int alpha) {
     color.setAlpha(alpha);
     p->fillRect(QRectF(QPointF(x(a), r.top()), QPointF(std::max(x(b), x(a) + 1), r.bottom())), color);
   };
-  p->fillRect(r, QColor("#14181d"));
-  band(s.viewStart(), s.viewStart() + s.window(), Qt::white, 16);
-  if (s.hasSegment()) band(s.segmentStart(), s.segmentEnd(), kIce, 60);
+  p->fillRect(r, kPlot);
+  band(s.viewStart(), s.viewStart() + s.window(), Qt::white, 24);
+  if (s.hasSegment()) band(s.segmentStart(), s.segmentEnd(), Qt::white, 50);
+  p->setFont(mono(10));
+  const double step = timeStep(span, width());
+  for (double t = 0; t <= span; t += step) {
+    const double at = x(from + t);
+    p->setPen(kLine);
+    p->drawLine(QPointF(at, r.top()), QPointF(at, r.bottom() + 3));
+    p->setPen(kDim);
+    p->drawText(QRectF(std::clamp(at - 30, 0.0, width() - 60), r.bottom() + 3, 60, 12),
+                t == 0 ? Qt::AlignLeft : at > width() - 30 ? Qt::AlignRight : Qt::AlignHCenter, QString::number(t, 'f', 0) + " s");
+  }
   double low = std::numeric_limits<double>::infinity(), high = -low;
   for (double v : s.overview().v)
     if (!std::isnan(v)) low = std::min(low, v), high = std::max(high, v);
   if (low <= high) drawCurve(p, s.overview(), from, span, r.adjusted(0, 3, 0, -3), std::min(0.0, low), std::max(high, low + 0.1), QPen(kDim, 1.2));
   for (const fd::Event& e : s.eventList()) {
-    const QColor color = e.kind == fd::Event::ErrorPeak ? kAmber : e.kind == fd::Event::SlowSolve ? kViolet : kDim;
+    const QColor color = e.kind == fd::Event::ErrorPeak ? kWarm : e.kind == fd::Event::SlowSolve ? kViolet : kDim;
     p->setPen(Qt::NoPen);
     p->setBrush(color);
     p->drawPolygon(QPolygonF{{x(e.t) - 4, 2}, {x(e.t) + 4, 2}, {x(e.t), 9}});
   }
-  p->setPen(QPen(Qt::white, 2));
-  p->drawLine(QPointF(x(s.cursor()), 0), QPointF(x(s.cursor()), height()));
+  p->setPen(QPen(Qt::white, 1));
+  p->drawLine(QPointF(x(s.cursor()), 0), QPointF(x(s.cursor()), r.bottom()));
 }
 
 HorizonItem::HorizonItem(QQuickItem* parent) : QQuickPaintedItem(parent) {
@@ -205,13 +242,8 @@ void HorizonItem::paint(QPainter* p) {
   p->setClipPath(dial);
   p->rotate(-roll_);
   p->translate(0, pitch_ * 4.2);
-  QLinearGradient sky(0, -220, 0, 0), ground(0, 0, 0, 220);
-  sky.setColorAt(0, QColor("#053d85"));
-  sky.setColorAt(1, QColor("#24a8ed"));
-  ground.setColorAt(0, QColor("#475766"));
-  ground.setColorAt(1, QColor("#141b26"));
-  p->fillRect(QRectF(-600, -600, 1200, 600), sky);
-  p->fillRect(QRectF(-600, 0, 1200, 600), ground);
+  p->fillRect(QRectF(-600, -600, 1200, 600), QColor("#3b78a8"));
+  p->fillRect(QRectF(-600, 0, 1200, 600), QColor("#6b5138"));
   p->setPen(QPen(Qt::white, 2));
   p->drawLine(-600, 0, 600, 0);
   p->setFont(mono(11));
@@ -226,7 +258,7 @@ void HorizonItem::paint(QPainter* p) {
     p->drawText(QRectF(half + 5, y - 8, 25, 16), Qt::AlignLeft | Qt::AlignVCenter, label);
   }
   p->restore();
-  p->setPen(QPen(QColor(145, 166, 186, 128), 1));
+  p->setPen(QPen(kLine, 1));
   p->setBrush(Qt::NoBrush);
   p->drawEllipse(QPointF(0, 0), 131, 131);
   const auto ray = [&](double degrees, double from, double to) {
@@ -238,10 +270,10 @@ void HorizonItem::paint(QPainter* p) {
   p->setPen(QPen(Qt::white, 2));
   for (int a : {-60, -45, -30, -20, -10, 10, 20, 30, 45, 60}) ray(a, a % 30 ? 117 : 109, 125);
   p->setPen(Qt::NoPen);
-  p->setBrush(kAmber);
+  p->setBrush(kMain);
   p->drawPolygon(QPolygonF{{-7, -125}, {7, -125}, {0, -114}});
   p->drawEllipse(QPointF(0, 0), 4.5, 4.5);
-  p->setPen(QPen(kAmber, 5));
+  p->setPen(QPen(kMain, 5));
   for (int s : {-1, 1}) {
     p->drawLine(s * 87, 0, s * 35, 0);
     p->drawLine(s * 35, 0, s * 35, 13);

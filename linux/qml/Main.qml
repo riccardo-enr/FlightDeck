@@ -54,13 +54,12 @@ ApplicationWindow {
         Sidebar {
             id: sidebar
             Layout.fillHeight: true
-            Layout.preferredWidth: 236
+            Layout.preferredWidth: 224
             onOpenRequested: openDialog.open()
             onMomentChosen: window.page = 0
         }
         ColumnLayout {
-            Layout.margins: 14
-            spacing: 12
+            spacing: 0
 
             StatusBar {
                 Layout.fillWidth: true
@@ -71,20 +70,26 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 visible: Session.message !== ""
-                implicitHeight: 40
-                radius: 8
+                implicitHeight: 30
                 color: Theme.raised
                 RowLayout {
-                    anchors { fill: parent; leftMargin: 14; rightMargin: 5 }
+                    anchors { fill: parent; leftMargin: 10; rightMargin: 3 }
                     Text { Layout.fillWidth: true; text: Session.message; color: Theme.text; font.pixelSize: 13; elide: Text.ElideMiddle }
                     Btn { text: "Dismiss"; quiet: true; onClicked: Session.dismissMessage() }
                 }
             }
             StackLayout {
                 currentIndex: window.page === 1 ? 2 : Session.vehicles.length ? 1 : 0
-                Welcome { onOpenRequested: openDialog.open() }
+                Item { Welcome { anchors { fill: parent; margins: 14 } onOpenRequested: openDialog.open() } }
                 FlightPage {}
-                ComparePage { id: comparePage; active: window.page === 1; onOpenRequested: openDialog.open() }
+                Item {
+                    ComparePage {
+                        id: comparePage
+                        anchors { fill: parent; margins: 14 }
+                        active: window.page === 1
+                        onOpenRequested: openDialog.open()
+                    }
+                }
             }
         }
     }
@@ -97,8 +102,8 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent
             visible: drop.containsDrag
-            color: "#d00b0d10"
-            border { width: 3; color: Theme.accent }
+            color: "#d0161616"
+            border { width: 2; color: Theme.text }
             Text { anchors.centerIn: parent; text: "Drop to open"; color: Theme.text; font { pixelSize: 26; bold: true } }
         }
     }

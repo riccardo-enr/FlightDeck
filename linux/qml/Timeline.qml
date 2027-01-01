@@ -4,25 +4,25 @@ import FlightDeck
 
 Rectangle {
     id: root
-    implicitHeight: 92
-    radius: 12
-    color: Theme.surface
+    implicitHeight: 88
+    color: Theme.back
+
+    Rectangle { width: parent.width; height: 1; color: Theme.line }
 
     ColumnLayout {
-        anchors { fill: parent; margins: 10; leftMargin: 14; rightMargin: 14 }
-        spacing: 8
+        anchors { fill: parent; margins: 5; leftMargin: 8; rightMargin: 8 }
+        spacing: 4
         RowLayout {
             spacing: 8
             Row { // a RowLayout does not make room when the speeds appear
                 spacing: 10
                 Btn {
-                    implicitWidth: 84
-                    primary: !Session.playing
+                    implicitWidth: 72
                     text: Session.playing ? "Pause" : Session.live ? "Go live" : "Play"
                     onClicked: Session.playing = !Session.playing
                 }
-                Mono { text: Theme.clock(Session.cursor - Session.start); font.pixelSize: 15; anchors.verticalCenter: parent.verticalCenter }
-                Mono { text: "/ " + Theme.clock(Session.end - Session.start); color: Theme.muted; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+                Mono { text: Theme.clock(Session.cursor - Session.start); font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+                Mono { text: "/ " + Theme.clock(Session.end - Session.start); color: Theme.muted; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
                 Row {
                     visible: !Session.live
                     spacing: 2
@@ -41,7 +41,7 @@ Rectangle {
                 }
             }
             Item { Layout.fillWidth: true }
-            Text { text: "Show"; color: Theme.muted; font.pixelSize: 13 }
+            Text { text: "Window"; color: Theme.muted; font.pixelSize: 12 }
             Row {
                 spacing: 2
                 Repeater {

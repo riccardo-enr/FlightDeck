@@ -28,7 +28,7 @@ Item {
         RowLayout {
             Layout.topMargin: 8
             spacing: 10
-            Btn { text: "Open a recording"; primary: true; implicitHeight: 38; leftPadding: 18; rightPadding: 18; onClicked: root.openRequested() }
+            Btn { text: "Open a recording"; onClicked: root.openRequested() }
             Btn { text: "Try the simulation"; implicitHeight: 38; leftPadding: 18; rightPadding: 18; onClicked: Session.source = "demo" }
         }
         Text { text: "Opens MCAP, PX4 .ulg and MAVLink .tlog files."; color: Theme.muted; font.pixelSize: 13 }

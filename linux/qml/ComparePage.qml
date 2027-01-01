@@ -70,7 +70,7 @@ ColumnLayout {
             }
             Row {
                 spacing: 8
-                Tag { text: "B"; tint: Theme.warm; anchors.verticalCenter: parent.verticalCenter }
+                Tag { text: "B"; tint: Theme.second; anchors.verticalCenter: parent.verticalCenter }
                 Choice { id: runB; model: Session.runs; Accessible.name: "Run B"; onActivated: root.run() }
                 VehicleChoice { id: vehicleB; run: runB.currentIndex; Accessible.name: "Vehicle B" }
             }
@@ -118,7 +118,7 @@ ColumnLayout {
                 RowLayout {
                     Item { Layout.fillWidth: true }
                     Repeater {
-                        model: [["A", Theme.accent], ["B", Theme.warm], ["B − A", Theme.muted]]
+                        model: [["A", Theme.accent], ["B", Theme.second], ["B − A", Theme.muted]]
                         Mono { required property var modelData; text: modelData[0]; color: modelData[1]; font.pixelSize: 13; Layout.preferredWidth: 92; horizontalAlignment: Text.AlignRight }
                     }
                 }

@@ -13,6 +13,8 @@ class PlotItem : public QQuickPaintedItem {
   QML_ELEMENT
   // Index into Session.signalNames, or -1 for the comparison overlay.
   Q_PROPERTY(int signalIndex MEMBER signal_ NOTIFY changed)
+  // Stacked plots share the time axis of the lowest one.
+  Q_PROPERTY(bool timeAxis MEMBER timeAxis_ NOTIFY changed)
 
  public:
   explicit PlotItem(QQuickItem* parent = nullptr);
@@ -25,6 +27,7 @@ class PlotItem : public QQuickPaintedItem {
  private:
   double plotWidth() const;
   int signal_ = 0;
+  bool timeAxis_ = true;
 };
 
 // The whole run at a glance: its error, its events, and the part shown in the plots.

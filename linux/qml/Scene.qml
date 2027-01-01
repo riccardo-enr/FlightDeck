@@ -11,7 +11,7 @@ Rectangle {
     readonly property var t: Session.telemetry
     readonly property var layers: [
         { name: "Actual", color: Theme.accent }, { name: "Reference", color: "#ffffff" },
-        { name: "Prediction", color: Theme.warm }, { name: "MPPI samples", color: Theme.violet },
+        { name: "Prediction", color: Theme.predicted }, { name: "MPPI samples", color: Theme.violet },
         { name: "Map found", color: "#6fa8c9" },
         { name: "Spread, unsteered", color: "#ff5c5c" }, { name: "Spread, steered", color: Theme.good }]
     readonly property bool mapped: Session.layers.includes(4) && shown[4]
@@ -23,8 +23,7 @@ Rectangle {
     property real distance: home
     property vector3d target: Qt.vector3d(0, 2, 0)
 
-    radius: 12
-    color: Theme.surface
+    color: Theme.plot
     clip: true
 
     Connections {
@@ -79,7 +78,7 @@ Rectangle {
                 source: "#Cube"
                 position: alongEast ? Qt.vector3d(0, 0, at) : Qt.vector3d(at, 0, 0)
                 scale: alongEast ? Qt.vector3d(0.4, 0.00004, 0.00016) : Qt.vector3d(0.00016, 0.00004, 0.4)
-                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: at % 5 ? "#1a1f25" : "#323b45" }
+                materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: at % 5 ? "#242424" : "#3c3c3c" }
             }
         }
         Repeater3D {
@@ -91,7 +90,7 @@ Rectangle {
                 scale: modelData.size.times(0.01) // built-in shapes are 100 units wide
                 eulerRotation.y: modelData.yaw
                 opacity: root.mapped ? 0.15 : 0.55 // the map covers the same walls
-                materials: DefaultMaterial { diffuseColor: Theme.warm }
+                materials: DefaultMaterial { diffuseColor: "#9a9a9a" }
             }
         }
         Model {
@@ -151,19 +150,19 @@ Rectangle {
                     target: Session
                     function onFrameChanged() { flyer.pose = Session.pose(flyer.index) }
                 }
-                Track { owner: flyer.index; layer: 1; tint: flyer.selected ? "#ffffff" : "#5d6a76"; thickness: 0.016 }
-                Track { owner: flyer.index; layer: 0; tint: flyer.selected ? Theme.accent : "#2f7f99"; thickness: 0.032 }
-                Track { owner: flyer.index; layer: 2; tint: Theme.warm; thickness: 0.026 }
+                Track { owner: flyer.index; layer: 1; tint: flyer.selected ? "#ffffff" : "#6a6a6a"; thickness: 0.016 }
+                Track { owner: flyer.index; layer: 0; tint: flyer.selected ? Theme.accent : "#8f7c30"; thickness: 0.032 }
+                Track { owner: flyer.index; layer: 2; tint: Theme.predicted; thickness: 0.026 }
                 Track { owner: flyer.index; layer: 3; tint: Theme.violet }
                 Node {
                     visible: flyer.pose.valid
                     scale: Qt.vector3d(1.5, 1.5, 1.5)
                     position: flyer.pose.valid ? flyer.pose.position : Qt.vector3d(0, 0, 0)
                     rotation: flyer.pose.valid ? flyer.pose.rotation : Qt.quaternion(1, 0, 0, 0)
-                    // Drawn larger than an x500 so it can be seen. The amber arm points forward.
+                    // Drawn larger than an x500 so it can be seen. The orange arm points forward.
                     Model {
                         source: "#Cube"; scale: Qt.vector3d(0.0018, 0.0009, 0.0026)
-                        materials: DefaultMaterial { diffuseColor: "#e8f3fa" }
+                        materials: DefaultMaterial { diffuseColor: "#f0f0f0" }
                     }
                     Model {
                         source: "#Cube"; position: Qt.vector3d(0, 0.02, -0.22); scale: Qt.vector3d(0.0005, 0.0004, 0.002)
@@ -219,8 +218,8 @@ Rectangle {
     }
 
     Row {
-        anchors { left: parent.left; top: parent.top; margins: 10 }
-        spacing: 4
+        anchors { left: parent.left; top: parent.top; margins: 4 }
+        spacing: 2
         Repeater {
             model: Session.layers
             AbstractButton {
@@ -228,23 +227,23 @@ Rectangle {
                 required property int modelData
                 readonly property var entry: root.layers[modelData]
                 readonly property bool on: root.shown[modelData]
-                padding: 7
+                padding: 5
                 hoverEnabled: true
                 opacity: on ? 1 : 0.45
                 Accessible.name: (on ? "Hide " : "Show ") + entry.name
                 onClicked: root.shown = root.shown.map((v, i) => i === modelData ? !v : v)
                 contentItem: Row {
                     spacing: 7
-                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 14; height: 3; radius: 2; color: key.entry.color }
-                    Text { text: key.entry.name; color: Theme.text; font { pixelSize: 13; strikeout: !key.on } }
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 14; height: 2; color: key.entry.color }
+                    Text { text: key.entry.name; color: Theme.text; font { pixelSize: 12; strikeout: !key.on } }
                 }
-                background: Rectangle { radius: 7; color: key.hovered ? Theme.raised : "transparent"; border.width: key.visualFocus ? 2 : 0; border.color: Theme.accent }
+                background: Rectangle { color: key.hovered ? Theme.raised : "transparent"; border.width: key.visualFocus ? 2 : 0; border.color: Theme.text }
             }
         }
     }
     Row {
-        anchors { right: parent.right; top: parent.top; margins: 10 }
-        spacing: 4
+        anchors { right: parent.right; top: parent.top; margins: 4 }
+        spacing: 2
         Btn { text: "Follow"; quiet: true; checked: root.follow; tint: checked ? Theme.text : Theme.muted; onClicked: root.follow = !root.follow }
         Btn { text: "Top view"; quiet: true; checked: root.topView; tint: checked ? Theme.text : Theme.muted; onClicked: root.topView = !root.topView }
         Btn {
@@ -257,41 +256,50 @@ Rectangle {
     }
 
     // Flight instruments over the scene, for the moment at the cursor.
-    Row {
-        anchors { left: parent.left; bottom: parent.bottom; margins: 14 }
-        spacing: 20
-        HorizonItem {
-            width: 128; height: 128
-            roll: root.t.roll ?? 0
-            pitch: root.t.pitch ?? 0
-            opacity: root.t.roll === undefined ? 0.25 : 1
-        }
-        Grid {
-            anchors.verticalCenter: parent.verticalCenter
-            columns: 3
-            columnSpacing: 24
-            rowSpacing: 10
-            Repeater {
-                model: [["Altitude", "altitude", 2, " m"], ["Speed", "speed", 2, " m/s"], ["Heading", "heading", 0, "°"],
-                        ["Roll", "roll", 1, "°"], ["Pitch", "pitch", 1, "°"]]
-                    .concat(root.windy ? [["Wind", "wind", 1, " m/s"], ["Wind from", "windFrom", 0, "°"]] : [])
-                Column {
-                    required property var modelData
-                    readonly property var value: root.t[modelData[1]]
-                    width: 84
-                    Text { text: modelData[0]; color: modelData[1] === "wind" ? root.windColor : Theme.muted; font.pixelSize: 12 }
-                    Mono {
-                        text: value === undefined ? "–" : Theme.fixed(modelData[2] === 0 ? Math.round(value) % 360 : value, modelData[2]) + modelData[3]
-                        font.pixelSize: 17
+    Rectangle {
+        anchors { left: parent.left; bottom: parent.bottom; margins: 8 }
+        width: instruments.width + 20
+        height: instruments.height + 16
+        color: "#d0232323"
+        border.color: Theme.line
+        Row {
+            id: instruments
+            anchors.centerIn: parent
+            spacing: 14
+            HorizonItem {
+                width: 104; height: 104
+                anchors.verticalCenter: parent.verticalCenter
+                roll: root.t.roll ?? 0
+                pitch: root.t.pitch ?? 0
+                opacity: root.t.roll === undefined ? 0.25 : 1
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Repeater {
+                    model: [["Altitude", "altitude", 2, "m"], ["Speed", "speed", 2, "m/s"], ["Heading", "heading", 0, "°"],
+                            ["Roll", "roll", 1, "°"], ["Pitch", "pitch", 1, "°"]]
+                        .concat(root.windy ? [["Wind", "wind", 1, "m/s"], ["Wind from", "windFrom", 0, "°"]] : [])
+                    Row {
+                        required property var modelData
+                        readonly property var value: root.t[modelData[1]]
+                        Text { width: 66; text: modelData[0]; color: modelData[1] === "wind" ? root.windColor : Theme.muted; font.pixelSize: 12 }
+                        Mono {
+                            width: 56
+                            horizontalAlignment: Text.AlignRight
+                            text: value === undefined ? "–" : Theme.fixed(modelData[2] === 0 ? Math.round(value) % 360 : value, modelData[2])
+                            font.pixelSize: 13
+                        }
+                        Text { width: 30; leftPadding: 5; text: modelData[3]; color: Theme.muted; font.pixelSize: 12 }
                     }
                 }
             }
         }
     }
     Text {
-        anchors { right: parent.right; bottom: parent.bottom; margins: 14 }
+        anchors { right: parent.right; bottom: parent.bottom; margins: 8 }
         text: "Click the path to jump there"
         color: Theme.muted
-        font.pixelSize: 12
+        font.pixelSize: 11
     }
 }

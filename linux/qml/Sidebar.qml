@@ -23,44 +23,47 @@ Rectangle {
         if (near.length) go(near[direction > 0 ? 0 : near.length - 1].t)
     }
 
-    component Heading: Text {
-        color: Theme.muted
-        font.pixelSize: 12
-        Layout.leftMargin: 10
-        Layout.topMargin: 16
-        Layout.bottomMargin: 2
+    component Heading: Rectangle {
+        property string text
+        Layout.fillWidth: true
+        Layout.topMargin: 8
+        implicitHeight: 24
+        color: Theme.back
+        Rectangle { width: parent.width; height: 1; color: Theme.line }
+        Text { anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter } text: parent.text; color: Theme.muted; font.pixelSize: 12 }
     }
     component Entry: AbstractButton {
         id: entry
-        property color dot: "transparent"
+        property color mark: "transparent" // as on the timeline
         property string note: ""
+        property color noteColor: Theme.muted
         property bool closable: false
         signal closed()
         Layout.fillWidth: true
-        implicitHeight: 32
+        implicitHeight: 24
         hoverEnabled: true
         contentItem: RowLayout {
-            spacing: 9
-            Rectangle { Layout.leftMargin: 10; implicitWidth: 7; implicitHeight: 7; radius: 4; color: entry.dot }
+            spacing: 6
+            Text { visible: entry.mark.a > 0; Layout.leftMargin: 10; text: "▼"; color: entry.mark; font.pixelSize: 8 }
             Text {
                 Layout.fillWidth: true
+                Layout.leftMargin: entry.mark.a > 0 ? 0 : 10
                 text: entry.text
-                color: entry.checked ? Theme.text : "#c3cad2"
-                font { pixelSize: 13; weight: entry.checked ? Font.DemiBold : Font.Normal }
+                color: Theme.text
+                font.pixelSize: 12
                 elide: Text.ElideMiddle
             }
-            Mono { text: entry.note; color: Theme.muted; font.pixelSize: 11; Layout.rightMargin: entry.closable ? 26 : 10 }
+            Mono { text: entry.note; color: entry.noteColor; font.pixelSize: 11; Layout.rightMargin: entry.closable ? 26 : 10 }
         }
         background: Rectangle {
-            radius: 7
-            color: entry.checked ? "#222931" : entry.hovered ? "#181d23" : "transparent"
+            color: entry.checked ? Theme.selected : entry.hovered ? Theme.raised : "transparent"
             border.width: entry.visualFocus ? 2 : 0
-            border.color: Theme.accent
+            border.color: Theme.text
         }
         Btn {
             visible: entry.closable && (entry.hovered || hovered || visualFocus)
             anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
-            implicitHeight: 24; implicitWidth: 24
+            implicitHeight: 20; implicitWidth: 20
             leftPadding: 0; rightPadding: 0
             quiet: true
             text: "×"
@@ -70,25 +73,23 @@ Rectangle {
     }
 
     ColumnLayout {
-        anchors { fill: parent; margins: 10 }
-        spacing: 2
+        anchors { fill: parent; rightMargin: 1 }
+        spacing: 0
 
         RowLayout {
-            Layout.leftMargin: 4
-            Layout.topMargin: 4
-            spacing: 9
-            Image { source: "../packaging/flightdeck.svg"; sourceSize: Qt.size(26, 26) }
-            Text { text: "FlightDeck"; color: Theme.text; font { pixelSize: 17; bold: true } }
-            Mono { text: Qt.application.version; color: Theme.muted; Layout.topMargin: 4 }
+            Layout.leftMargin: 10
+            Layout.preferredHeight: 34
+            spacing: 7
+            Text { text: "FlightDeck"; color: Theme.text; font { pixelSize: 13; weight: Font.DemiBold } }
+            Mono { text: Qt.application.version; color: Theme.muted; font.pixelSize: 11 }
         }
         Text {
             visible: Session.project !== ""
             Layout.fillWidth: true
             Layout.leftMargin: 10
-            Layout.topMargin: 6
             text: Session.project + " · " + Session.task
             color: Theme.muted
-            font.pixelSize: 13
+            font.pixelSize: 12
             elide: Text.ElideRight
         }
 
@@ -100,21 +101,21 @@ Rectangle {
                 readonly property bool listening: Session.source === modelData
                 text: root.sourceNames[modelData]
                 checked: listening && Session.live
-                dot: !listening ? Theme.line : Session.live && !Session.vehicles.length ? Theme.warm : Theme.good
-                note: modelData === "mavlink" ? "UDP " + Session.mavlinkPort
+                readonly property bool waiting: checked && !Session.vehicles.length
+                noteColor: waiting ? Theme.warm : Theme.muted
+                note: waiting ? "no data" : modelData === "mavlink" ? "UDP " + Session.mavlinkPort
                       : modelData === "ros" && Session.domain >= 0 ? "domain " + Session.domain : ""
                 onClicked: { Session.source = modelData; Session.run = 0 }
             }
         }
 
-        RowLayout {
-            Heading { text: "Recordings"; Layout.fillWidth: true }
+        Heading {
+            text: "Recordings"
             Btn {
-                Layout.topMargin: 12
-                implicitHeight: 24
+                anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
+                implicitHeight: 20
                 quiet: true
                 text: Session.loading ? "Opening…" : "Open…"
-                tint: Theme.accent
                 enabled: !Session.loading
                 onClicked: root.openRequested()
             }
@@ -122,9 +123,10 @@ Rectangle {
         Text {
             visible: Session.runs.length < 2
             Layout.leftMargin: 10
+            Layout.topMargin: 5
             text: "Drop files here"
             color: Theme.muted
-            font.pixelSize: 13
+            font.pixelSize: 12
         }
         ListView {
             Layout.fillWidth: true
@@ -138,7 +140,6 @@ Rectangle {
                 Entry {
                     text: modelData
                     checked: Session.run === index + 1
-                    dot: checked ? Theme.accent : Theme.line
                     closable: true
                     onClicked: Session.run = index + 1
                     onClosed: Session.closeRun(index + 1)
@@ -154,7 +155,6 @@ Rectangle {
                 required property string modelData
                 text: modelData
                 checked: Session.vehicle === index
-                dot: checked ? Theme.accent : "#2f7f99"
                 onClicked: Session.vehicle = index
             }
         }
@@ -162,7 +162,8 @@ Rectangle {
         Heading { text: "Moments"; visible: Session.vehicles.length > 0 }
         Text {
             visible: Session.vehicles.length > 0 && !Session.events.length
-            Layout.leftMargin: 10
+            Layout.margins: 10
+            Layout.topMargin: 5
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: "Error peaks, slow solves and mode changes will be listed here."
@@ -181,7 +182,7 @@ Rectangle {
                 width: ListView.view.width
                 Entry {
                     text: modelData.label
-                    dot: root.kindColors[modelData.kind]
+                    mark: root.kindColors[modelData.kind]
                     note: Theme.clock(modelData.t - Session.start)
                     onClicked: root.go(modelData.t)
                 }
@@ -190,7 +191,8 @@ Rectangle {
 
         Btn {
             Layout.fillWidth: true
-            implicitHeight: 36
+            Layout.margins: 6
+            implicitHeight: 28
             visible: Session.live && Session.canRecord
             text: Session.recording ? "■  Stop recording" : "●  Record"
             tint: Theme.bad
