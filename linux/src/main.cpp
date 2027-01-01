@@ -1,5 +1,8 @@
 #include <QCommandLineParser>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonObject>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -10,6 +13,7 @@
 #include <QTimer>
 
 #include <csignal>
+#include <cstdio>
 
 #include "remote.hpp"
 #include "session.hpp"
@@ -26,19 +30,46 @@ int main(int argc, char** argv) {
   const QCommandLineOption demo("demo", "Show a simulated flight.");
   const QCommandLineOption mavlink("mavlink", "Listen for MAVLink on this UDP port instead of ROS 2.", "port");
   const QCommandLineOption config("config", "Project settings, TOML or JSON. Default: flightdeck.toml in this folder.", "file");
+  const QCommandLineOption project("project", "Switch the open window to the flightdeck.toml in this folder, or open one.", "folder");
   QCommandLineOption grab("screenshot", "Save the window and quit.", "file");
   QCommandLineOption delay("screenshot-delay", "Seconds before the screenshot.", "seconds", "3");
   QCommandLineOption page("page", "Page to start on: flight or compare.", "name", "flight");
   grab.setFlags(QCommandLineOption::HiddenFromHelp);
   delay.setFlags(QCommandLineOption::HiddenFromHelp);
   page.setFlags(QCommandLineOption::HiddenFromHelp);
-  parser.addOptions({demo, mavlink, config, grab, delay, page});
+  parser.addOptions({demo, mavlink, config, project, grab, delay, page});
 
   // Help and version must also work without a display, which QGuiApplication needs.
   parser.parse(QStringList(argv, argv + argc));
   if (parser.isSet("help") || parser.isSet("help-all") || parser.isSet("version")) {
     QCoreApplication console(argc, argv);
     parser.process(console);  // prints and exits
+  }
+
+  // Switching the open window needs no display either.
+  QString projectFile;
+  int launchDomain = -1;
+  if (parser.isSet(project)) {
+    QCoreApplication console(argc, argv);
+    parser.process(console);  // exits on an unknown option
+    const auto refuse = [](const QString& why) {
+      std::fprintf(stderr, "%s\n", qPrintable(why));
+      return 2;
+    };
+    if (parser.isSet(config) || parser.isSet(demo) || parser.isSet(mavlink) || !parser.positionalArguments().isEmpty())
+      return refuse("--project cannot be combined with --config, --demo, --mavlink or files");
+    const QFileInfo file(parser.value(project) + "/flightdeck.toml");
+    projectFile = QDir::cleanPath(file.absoluteFilePath());
+    if (!file.isFile()) return refuse("There is no project file " + projectFile);
+    bool set = false;
+    launchDomain = qEnvironmentVariableIntValue("ROS_DOMAIN_ID", &set);
+    if (!set) launchDomain = -1;
+    qunsetenv("ROS_DOMAIN_ID");  // it belongs to this launch, not to what a new window shows later
+    if (const auto reply = askOpenWindow({{"do", "project"}, {"path", projectFile}, {"domain", launchDomain}})) {
+      const QString error = (*reply)["error"].toString(), warning = (*reply)["message"].toString();
+      if (!error.isEmpty() || !warning.isEmpty()) refuse(error.isEmpty() ? warning : error);
+      return error.isEmpty() ? 0 : 1;
+    }
   }
 
   QGuiApplication app(argc, argv);
@@ -63,7 +94,7 @@ int main(int argc, char** argv) {
   }
   if (parser.isSet(demo)) options.source = "demo";
   options.config = parser.value(config);
-  if (!parser.isSet(config) && QFile::exists("flightdeck.toml")) options.config = "flightdeck.toml";
+  if (!parser.isSet(config) && projectFile.isEmpty() && QFile::exists("flightdeck.toml")) options.config = "flightdeck.toml";
   options.files = parser.positionalArguments();
 
   QQuickStyle::setStyle("Basic");
@@ -78,6 +109,7 @@ int main(int argc, char** argv) {
   watch.start(100);
 
   Session session(options);
+  if (!projectFile.isEmpty()) session.loadProject(projectFile, launchDomain);
   QQmlApplicationEngine engine;
   engine.addImportPath("qrc:/qt/qml");
   engine.load(QUrl("qrc:/qt/qml/FlightDeck/qml/Main.qml"));
