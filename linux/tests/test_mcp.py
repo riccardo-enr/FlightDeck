@@ -47,6 +47,11 @@ with tempfile.TemporaryDirectory(prefix="flightdeck-") as tmp:
         version = subprocess.run([program, "--version"], env=env, capture_output=True, text=True).stdout.split()[-1]
         package = re.search("<version>(.*)</version>", (here.parent / "package.xml").read_text())[1]
         assert hello["serverInfo"]["version"] == version == package, (hello, version, package)
+        # Help and version need no display.
+        bare = {k: v for k, v in env.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")}
+        for option, expected in (("--version", version), ("--help", "--mavlink")):
+            shown = subprocess.run([program, option], env=bare, capture_output=True, text=True)
+            assert shown.returncode == 0 and expected in shown.stdout, (option, shown)
         assert len(request("tools/list")["tools"]) == 9
         refused("state", "not running")
         refused("open", "Not found", files=["missing.ulg"])

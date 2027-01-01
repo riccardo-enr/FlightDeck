@@ -15,11 +15,8 @@
 #include "session.hpp"
 
 int main(int argc, char** argv) {
-  QGuiApplication app(argc, argv);
-  app.setApplicationName("FlightDeck");
-  app.setApplicationVersion(FLIGHTDECK_VERSION);
-  app.setDesktopFileName("flightdeck");
-  app.setWindowIcon(QIcon(":/qt/qml/FlightDeck/packaging/flightdeck.svg"));
+  QCoreApplication::setApplicationName("FlightDeck");
+  QCoreApplication::setApplicationVersion(FLIGHTDECK_VERSION);
 
   QCommandLineParser parser;
   parser.setApplicationDescription("Read-only flight telemetry for robotics researchers.");
@@ -36,6 +33,17 @@ int main(int argc, char** argv) {
   delay.setFlags(QCommandLineOption::HiddenFromHelp);
   page.setFlags(QCommandLineOption::HiddenFromHelp);
   parser.addOptions({demo, mavlink, config, grab, delay, page});
+
+  // Help and version must also work without a display, which QGuiApplication needs.
+  parser.parse(QStringList(argv, argv + argc));
+  if (parser.isSet("help") || parser.isSet("help-all") || parser.isSet("version")) {
+    QCoreApplication console(argc, argv);
+    parser.process(console);  // prints and exits
+  }
+
+  QGuiApplication app(argc, argv);
+  app.setDesktopFileName("flightdeck");
+  app.setWindowIcon(QIcon(":/qt/qml/FlightDeck/packaging/flightdeck.svg"));
   parser.process(app);
 
   Options options;
