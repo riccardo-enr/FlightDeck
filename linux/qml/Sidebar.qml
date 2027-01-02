@@ -83,14 +83,20 @@ Rectangle {
             Text { text: "FlightDeck"; color: Theme.text; font { pixelSize: 13; weight: Font.DemiBold } }
             Mono { text: Qt.application.version; color: Theme.muted; font.pixelSize: 11 }
         }
-        Text {
-            visible: Session.project !== ""
+        // The current project, and a menu of the recent ones.
+        Choice {
+            visible: count > 0
+            enabled: !Session.recording
             Layout.fillWidth: true
-            Layout.leftMargin: 10
-            text: Session.project + " · " + Session.task
-            color: Theme.muted
-            font.pixelSize: 12
-            elide: Text.ElideRight
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            model: Session.recentProjects
+            displayText: Session.project ? Session.project + " · " + Session.task : "Recent projects"
+            Accessible.name: "Project"
+            onActivated: index => {
+                Session.openRecentProject(index)
+                currentIndex = 0 // the newest, also after a refused switch
+            }
         }
 
         Heading { text: "Live" }

@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix="flightdeck-") as tmp:
     launcher.chmod(0o755)
     home = Path(tmp, "home")  # recordings go to ~/flightdeck, and the launcher above has that name in tmp
     home.mkdir()
-    env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": str(home), "PATH": f"{tmp}:{os.environ['PATH']}"}
+    env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "PATH": f"{tmp}:{os.environ['PATH']}"}
     if "DISPLAY" not in env:
         env |= {"QT_QPA_PLATFORM": "offscreen", "QT_QPA_PLATFORMTHEME": "none"}  # the GTK theme needs a display
     server = subprocess.Popen([sys.executable, here.parent / "flightdeck_mcp.py"], stdin=subprocess.PIPE,

@@ -8,12 +8,14 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQuaternion>
+#include <QSettings>
 #include <QThreadPool>
 
 #include "project.hpp"
 
 namespace {
 constexpr double kLiveHistory = 600;  // s
+constexpr int kRecentProjects = 8;
 constexpr double kDemoHistory = 30;   // s already flown when a demo starts
 Session* instance = nullptr;
 
@@ -30,6 +32,14 @@ std::shared_ptr<fd::Dataset> demoRun(double errorScale, double seconds, double e
     fd::addDemoTick(*data, "/px4_1", vehicle, epoch, i);
   return data;
 }
+
+QSettings settings() { return QSettings(QSettings::IniFormat, QSettings::UserScope, "flightdeck", "flightdeck"); }
+
+QStringList savedProjects() {
+  QStringList files = settings().value("recentProjects").toStringList();
+  files.removeIf([](const QString& file) { return !QFile::exists(file); });
+  return files;
+}
 }  // namespace
 
 Session* Session::create(QQmlEngine*, QJSEngine*) {
@@ -40,6 +50,7 @@ Session* Session::create(QQmlEngine*, QJSEngine*) {
 Session::Session(const Options& options, QObject* parent) : QObject(parent), options_(options) {
   instance = this;
   runs_.push_back({"Live", std::make_shared<fd::Dataset>()});
+  recent_ = savedProjects();
   if (!options.config.isEmpty()) readProject(options.config);
   // At startup a domain set in the shell wins, as in the projects' own launch scripts.
   // A later switch names its project, so there the project's domain wins.
@@ -96,8 +107,28 @@ bool Session::readProject(const QString& path) {
                                             float(a.at(2).toDouble())};
   }
   project_ = std::move(next);
+  rememberProject(path);
   say(problems.join("\n"));
   return true;
+}
+
+void Session::rememberProject(const QString& path) {
+  const QString file = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+  recent_ = savedProjects();  // read again, as another window may have added some
+  recent_.removeAll(file);
+  recent_.prepend(file);
+  recent_ = recent_.mid(0, kRecentProjects);
+  settings().setValue("recentProjects", recent_);
+}
+
+QStringList Session::recentProjects() const {
+  QStringList names;
+  for (QString name : recent_) {
+    if (name.endsWith("/flightdeck.toml")) name.chop(16);
+    if (name.startsWith(QDir::homePath() + "/")) name.replace(0, QDir::homePath().size(), "~");
+    names << name;
+  }
+  return names;
 }
 
 bool Session::loadProject(const QString& path, std::optional<int> launchDomain) {

@@ -64,6 +64,7 @@ class Session : public QObject {
   Q_PROPERTY(QString project READ project NOTIFY projectChanged)
   Q_PROPERTY(QString task READ task NOTIFY projectChanged)  // "control" or "exploration"
   Q_PROPERTY(int domain READ domain NOTIFY projectChanged)  // -1 when ROS_DOMAIN_ID decides
+  Q_PROPERTY(QStringList recentProjects READ recentProjects NOTIFY projectChanged)  // folders, newest first
   Q_PROPERTY(QVariantList obstacles READ obstacles NOTIFY obstaclesChanged)
   Q_PROPERTY(QVariantList waypoints READ waypoints NOTIFY waypointsChanged)
   Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
@@ -112,6 +113,7 @@ class Session : public QObject {
   QString project() const { return project_.name; }
   QString task() const { return project_.task; }
   int domain() const { return project_.domain; }
+  QStringList recentProjects() const;
   QVariantList obstacles() const;
   QVariantList waypoints() const;
   bool recording() const { return !recordingPath_.isEmpty(); }
@@ -124,6 +126,7 @@ class Session : public QObject {
   // if the file cannot be read or a recording is running. A launch gives its own ROS_DOMAIN_ID, or -1 if it
   // has none: it wins over the file's domain, and without either the domain is 0, whatever this window's is.
   bool loadProject(const QString& path, std::optional<int> launchDomain = {});
+  Q_INVOKABLE void openRecentProject(int index) { loadProject(recent_.value(index)); }
   Q_INVOKABLE void open(const QUrl& file);
   Q_INVOKABLE void closeRun(int index);
   Q_INVOKABLE void toggleRecording();
@@ -180,10 +183,12 @@ class Session : public QObject {
   void stopRecording();
   void openSource(const QString& source);  // also opens the current one again
   bool readProject(const QString& path);
+  void rememberProject(const QString& path);
   void say(const QString& text);
 
   Options options_;
   Project project_;
+  QStringList recent_;  // project files, newest first
   std::deque<Run> runs_;  // the first is always the live source
   int run_ = 0, vehicle_ = 0, loading_ = 0;
   QStringList vehicleNames_;

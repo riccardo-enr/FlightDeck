@@ -146,6 +146,10 @@ task, topics and domain, or opens a window if there is none. A
 `ROS_DOMAIN_ID` set where the command runs wins over the project's `domain`, and
 without either it is 0. A window that is recording refuses to switch.
 
+The menu at the top of the sidebar switches back to one of the last 8 projects.
+It uses the project's own `domain`, or the window's `ROS_DOMAIN_ID` if the
+project has none.
+
 Add it to a project's ROS 2 launch file, and each launch switches the window:
 
 ```python

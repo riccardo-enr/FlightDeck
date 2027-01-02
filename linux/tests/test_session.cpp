@@ -2,6 +2,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QProcess>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -15,6 +16,7 @@ int main(int argc, char** argv) {
   QGuiApplication app(argc, argv);
   QTemporaryDir folder;
   qputenv("HOME", folder.path().toUtf8());  // recordings go there
+  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder.filePath("config"));
   const auto write = [&](const QString& name, const QByteArray& text) {
     QFile file(folder.filePath(name));
     CHECK(file.open(QIODevice::WriteOnly) && file.write(text) == text.size());
@@ -56,6 +58,16 @@ int main(int argc, char** argv) {
     CHECK(session.project() == "Explore" && session.domain() == 42 && session.offset(0).x == 1);
   }
   CHECK(session.loadProject(control) && session.message().isEmpty());
+
+  // The menu: newest first, each once, and only projects that loaded.
+  CHECK(session.recentProjects() == QStringList({"~/control.toml", "~/exploration.toml"}));
+  session.openRecentProject(1);
+  CHECK(session.project() == "Explore" && session.recentProjects() == QStringList({"~/exploration.toml", "~/control.toml"}));
+  session.openRecentProject(1);
+  CHECK(session.project() == "Control");
+  const QString gone = write("gone.toml", "name = 'Gone'\n");
+  CHECK(session.loadProject(gone) && session.recentProjects().size() == 3 && QFile::remove(gone));
+  CHECK(session.loadProject(control) && session.recentProjects() == QStringList({"~/control.toml", "~/exploration.toml"}));
 
   session.setSource("mavlink");
   session.toggleRecording();
