@@ -245,10 +245,35 @@ struct Deck:View {
             listener.start(port:port,systemID:"1")
             source = .mavlink
         }
+        if env["FLIGHTDECK_CHECK_MAVLINK"] != nil {
+            await checkMAVLinkForScreenshots()
+            return
+        }
         guard let paths = env["FLIGHTDECK_OPEN"] else { return }
         await book.open(paths.split(separator:":").map { URL(fileURLWithPath:String($0)) })
         source = .log
         if let replay = book.replay, let time = replay.stats.peakTime.isFinite ? replay.stats.peakTime:nil { replay.seek(time) }
+    }
+
+    private func checkMAVLinkForScreenshots() async {
+        let directory = FileManager.default.temporaryDirectory
+        var sawTelemetry = false
+        for _ in 0..<150 {
+            do { try await Task.sleep(for:.milliseconds(200)) } catch { return }
+            let telemetry = listener.telemetry
+            let readout = telemetry.readout
+            if !sawTelemetry, readout.scene != nil,
+               telemetry.battery != nil, telemetry.mode != nil, telemetry.gps != nil {
+                sawTelemetry = true
+                try? Data().write(to:directory.appendingPathComponent("mavlink-live"))
+            }
+            if sawTelemetry, listener.active, !telemetry.receiving,
+               telemetry.attitude == nil, telemetry.position == nil,
+               readout.status.isEmpty, readout.scene == nil, telemetry.trail.points.isEmpty {
+                try? Data().write(to:directory.appendingPathComponent("mavlink-expired"))
+                return
+            }
+        }
     }
     #endif
     #else

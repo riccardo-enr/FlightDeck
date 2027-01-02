@@ -5,6 +5,15 @@ set -euo pipefail
 app=$1 out=$2 here=$(cd "$(dirname "$0")" && pwd) id=research.flightdeck.mobile
 mkdir -p "$out"
 work=$(mktemp -d)
+sender=
+cleanup() {
+  if [[ -n $sender ]]; then
+    kill "$sender" 2>/dev/null || true
+    wait "$sender" 2>/dev/null || true
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
 python3 "$here/make_flight.py" "$work/mppi.tlog" 1
 python3 "$here/make_flight.py" "$work/nmpc.tlog" 1.8
 phone=$(xcrun simctl list devices available | grep -E 'iPhone 1[5-7] ?(Pro)? \(' | head -1 | grep -oE '[0-9A-F-]{36}')
@@ -40,6 +49,25 @@ shot log-signals TAB=1 OPEN="$work/mppi.tlog"
 shot log-no-reference TAB=0 OPEN="$here/../linux/tests/flight.ulg"
 shot compare TAB=2 OPEN="$work/nmpc.tlog:$work/mppi.tlog"
 shot compare-empty TAB=2
-shot waiting TAB=0 MAVLINK=14777
+
+wait_for_marker() {
+  local marker=$1
+  for ((attempt=0; attempt<60; attempt++)); do
+    [[ -e "$data/tmp/$marker" ]] && return 0
+    sleep 0.25
+  done
+  echo "MAVLink check timed out waiting for $marker" >&2
+  return 1
+}
+
+rm -f "$data/tmp/mavlink-live" "$data/tmp/mavlink-expired"
+wait=2 shot waiting TAB=0 MAVLINK=14778 CHECK_MAVLINK=1
 python3 "$here/make_flight.py" udp:127.0.0.1:14778 1 &
-shot live TAB=0 MAVLINK=14778
+sender=$!
+wait_for_marker mavlink-live
+xcrun simctl io "$phone" screenshot "$out/live.png"
+kill "$sender"
+wait "$sender" || true
+sender=
+wait_for_marker mavlink-expired
+xcrun simctl io "$phone" screenshot "$out/live-expired.png"
