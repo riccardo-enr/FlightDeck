@@ -167,14 +167,9 @@ MapCells decodeMap(const RosMessage& message) {
   return map;
 }
 
-// PX4 1.18 dropped the reject_* fields, so they only count when the message has them.
-template <class Flags>
-bool healthy(const Flags& f) {
-  bool rejecting = false;
-  if constexpr (requires { f.reject_hor_vel; })
-    rejecting = f.reject_hor_vel || f.reject_ver_vel || f.reject_hor_pos || f.reject_ver_pos || f.reject_yaw;
+bool healthy(const px4_msgs::msg::EstimatorStatusFlags& f) {
   return f.cs_tilt_align && f.cs_yaw_align && !f.cs_inertial_dead_reckoning &&
-         !f.fs_bad_acc_vertical && !f.fs_bad_acc_clipping && !rejecting;
+         !f.fs_bad_acc_vertical && !f.fs_bad_acc_clipping;
 }
 
 void applyUnchecked(const RosMessage& m, Dataset& data) {

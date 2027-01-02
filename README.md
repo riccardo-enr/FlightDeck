@@ -66,8 +66,8 @@ sudo apt install build-essential cmake qt6-base-dev qt6-declarative-dev qt6-quic
 ```
 
 **With ROS 2 Jazzy**, for ROS 2, MCAP and MAVLink. Build
-[px4_msgs](https://github.com/PX4/px4_msgs) from the branch that matches your
-PX4 firmware first. PX4 1.17 and 1.18 are supported.
+[px4_msgs](https://github.com/PX4/px4_msgs) from its
+`release/1.18` branch first. Only PX4 1.18 is supported.
 
 ```sh
 sudo apt install ros-jazzy-rosbag2-storage-mcap
