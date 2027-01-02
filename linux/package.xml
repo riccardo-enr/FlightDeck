@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>flightdeck_linux</name>
-  <version>0.2.2</version>
+  <version>0.2.3</version>
   <description>Read-only desktop telemetry for PX4 flights over ROS 2 and MAVLink.</description>
   <maintainer email="riccardo-enr@users.noreply.github.com">riccardo-enr</maintainer>
   <license>Not specified</license>
