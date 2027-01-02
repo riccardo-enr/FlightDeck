@@ -1,0 +1,51 @@
+name: iPhone
+
+on:
+  push:
+    branches: ['**']  # not release tags
+    paths:
+      - App/**
+      - core/**
+      - Tests/**
+      - FlightDeck.xcodeproj/**
+      - linux/tests/flight.ulg  # opened by Tests/screenshots.sh
+      - .github/workflows/iphone.yml
+  pull_request:
+    paths:
+      - App/**
+      - core/**
+      - Tests/**
+      - FlightDeck.xcodeproj/**
+      - linux/tests/flight.ulg  # opened by Tests/screenshots.sh
+      - .github/workflows/iphone.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iphone:
+    name: iPhone
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Decoder checks
+        run: Tests/run.sh
+      - name: Build the app
+        run: |
+          xcodebuild build -project FlightDeck.xcodeproj -target FlightDeck -configuration Debug \
+            -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO
+      - name: Open every screen
+        run: |
+          python3 -m venv venv && venv/bin/pip install -q pymavlink
+          PATH="$PWD/venv/bin:$PATH" Tests/screenshots.sh build/Debug-iphonesimulator/FlightDeck.app screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-screenshots
+          path: screenshots
