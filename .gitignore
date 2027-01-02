@@ -6,3 +6,5 @@ build/
 *.mcap
 install/
 log/
+/site/
+.pixi/

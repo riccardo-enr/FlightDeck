@@ -24,7 +24,7 @@ Opened openUlog(const std::string& path, const OpenOptions& options) {
   if (added || !v.reference.empty()) return o;
   o.warnings.push_back(options.lemniscate
       ? "No lemniscate added: this flight never climbed to the start height in offboard mode"
-      : "This log has no position reference, so there is no tracking error. See PX4 logs in the README");
+      : "This log has no position reference, so there is no tracking error. See PX4 logs in the docs");
   return o;
 }
 

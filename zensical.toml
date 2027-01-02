@@ -1,0 +1,46 @@
+[project]
+site_name = "FlightDeck"
+site_url = "https://riccardo-enr.github.io/FlightDeck/"
+site_description = "Read-only flight telemetry for robotics researchers"
+repo_url = "https://github.com/riccardo-enr/FlightDeck"
+repo_name = "riccardo-enr/FlightDeck"
+# Not docs/ itself: every page under this folder is published, and docs/agents is internal.
+docs_dir = "docs/manual"
+nav = [
+  { "Overview" = "index.md" },
+  { "Linux" = [
+    { "Install" = "linux/install.md" },
+    { "Use" = "linux/use.md" },
+    { "Project settings" = "linux/projects.md" },
+    { "Drive it from Claude" = "linux/claude.md" },
+    { "ROS 2 topics" = "linux/topics.md" },
+    { "MAVLink" = "linux/mavlink.md" },
+    { "PX4 logs" = "linux/logs.md" },
+    { "How measurements are made" = "linux/measurements.md" },
+  ] },
+  { "iPhone" = [
+    { "Get started" = "iphone/index.md" },
+    { "Signals" = "iphone/signals.md" },
+    { "3D view" = "iphone/3d-view.md" },
+    { "MAVLink over UDP" = "iphone/mavlink.md" },
+    { "ROS 2 live odometry" = "iphone/ros2.md" },
+    { "Flight logs" = "iphone/logs.md" },
+  ] },
+  { "Shared core" = "core.md" },
+  { "Roadmap" = "roadmap.md" },
+]
+
+[project.theme]
+features = ["content.code.copy", "navigation.footer", "navigation.sections", "navigation.top", "search.highlight"]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"

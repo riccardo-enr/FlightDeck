@@ -22,8 +22,8 @@ jobs:
       - name: Install Qt
         run: |
           sudo apt-get update
-          # The README's own command, so that it stays correct.
-          sed -n '/^sudo apt install build-essential/,/[^\\]$/p' README.md | sed 's/apt install/apt-get install -y/' | tee install.sh
+          # The install page's own command, so that it stays correct.
+          sed -n '/^sudo apt install build-essential/,/[^\\]$/p' docs/manual/linux/install.md | sed 's/apt install/apt-get install -y/' | tee install.sh
           bash -e install.sh
           sudo apt-get install -y xvfb libgl1-mesa-dri
       - name: Build
@@ -72,7 +72,7 @@ jobs:
       - name: Install Qt and rosbag2
         run: |
           apt-get update
-          sed -n '/^sudo apt install build-essential/,/[^\\]$/p' flightdeck/README.md | sed 's/^sudo apt install/apt-get install -y/' | tee install.sh
+          sed -n '/^sudo apt install build-essential/,/[^\\]$/p' flightdeck/docs/manual/linux/install.md | sed 's/^sudo apt install/apt-get install -y/' | tee install.sh
           bash -e install.sh
           apt-get install -y ros-jazzy-rosbag2-storage-mcap
       - name: Build

@@ -49,11 +49,14 @@ def source_tree(tmp: Path, version: str | None) -> Path:
     return next(tmp.glob("FlightDeck-*"))
 
 
-def packages(readme: str) -> list[str]:
-    """The README's own list, so that there is only one to maintain."""
-    command = re.search(r"^sudo apt install (build-essential(?:.*\\\n)*.*)$", readme, re.M)
+def packages(source: Path) -> list[str]:
+    """The install page's own list, so that there is only one to maintain."""
+    page = source / "docs/manual/linux/install.md"
+    if not page.exists():  # Releases up to 0.2.3 have the list in the README.
+        page = source / "README.md"
+    command = re.search(r"^sudo apt install (build-essential(?:.*\\\n)*.*)$", page.read_text(), re.M)
     if not command:
-        sys.exit("The package list was not found in README.md.")
+        sys.exit(f"The package list was not found in {page.name}.")
     return command[1].replace("\\\n", " ").split()
 
 
@@ -88,7 +91,7 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="flightdeck-") as tmp:
         source = source_tree(Path(tmp), args.version)
-        needed = packages((source / "README.md").read_text()) + (["ros-jazzy-rosbag2-storage-mcap"] if ws else [])
+        needed = packages(source) + (["ros-jazzy-rosbag2-storage-mcap"] if ws else [])
         missing = [p for p in needed if not installed(p)]
         if missing:
             print("Installing", *missing, flush=True)
