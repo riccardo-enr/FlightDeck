@@ -52,6 +52,30 @@ ApplicationWindow {
         onAccepted: Session.exportSegment(selectedFile)
     }
 
+    // A line of text above the page, with its buttons as children.
+    component Notice: Rectangle {
+        property alias text: label.text
+        default property alias buttons: row.data
+        Layout.fillWidth: true
+        visible: text !== ""
+        implicitHeight: Math.max(30, label.implicitHeight + 12)
+        color: Theme.raised
+        RowLayout {
+            id: row
+            anchors { fill: parent; leftMargin: 10; rightMargin: 3 }
+            Text {
+                id: label
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                color: Theme.text
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
+                maximumLineCount: 8
+                elide: Text.ElideRight
+            }
+        }
+    }
+
     RowLayout {
         anchors.fill: parent
         spacing: 0
@@ -72,26 +96,24 @@ ApplicationWindow {
                 onPageRequested: index => { window.page = index }
                 onExportRequested: exportDialog.open()
             }
-            Rectangle {
-                Layout.fillWidth: true
-                visible: Session.message !== ""
-                implicitHeight: Math.max(30, messageText.implicitHeight + 12)
-                color: Theme.raised
-                RowLayout {
-                    anchors { fill: parent; leftMargin: 10; rightMargin: 3 }
-                    Text {
-                        id: messageText
-                        Layout.fillWidth: true
-                        text: Session.message
-                        textFormat: Text.PlainText
-                        color: Theme.text
-                        font.pixelSize: 13
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 8
-                        elide: Text.ElideRight
-                    }
-                    Btn { text: "Dismiss"; quiet: true; onClicked: Session.dismissMessage() }
+            Notice {
+                text: Updater.text
+                Btn {
+                    visible: Updater.offered
+                    enabled: !Session.recording  // the build would compete with it for the CPU
+                    text: "Update"
+                    onClicked: Updater.install()
                 }
+                Btn {
+                    visible: !Updater.running
+                    text: Updater.offered ? "Not now" : "Dismiss"
+                    quiet: true
+                    onClicked: Updater.dismiss()
+                }
+            }
+            Notice {
+                text: Session.message
+                Btn { text: "Dismiss"; quiet: true; onClicked: Session.dismissMessage() }
             }
             StackLayout {
                 currentIndex: window.page === 1 ? 2 : Session.vehicles.length ? 1 : 0

@@ -30,7 +30,7 @@ qt_add_qml_module(flightdeck
   URI FlightDeck
   VERSION 1.0
   RESOURCE_PREFIX /qt/qml
-  SOURCES src/session.hpp src/session.cpp src/items.hpp src/items.cpp
+  SOURCES src/session.hpp src/session.cpp src/items.hpp src/items.cpp src/updater.hpp src/updater.cpp
   QML_FILES qml/Theme.qml qml/Main.qml qml/Sidebar.qml qml/StatusBar.qml qml/FlightPage.qml
             qml/Scene.qml qml/Signals.qml qml/Timeline.qml qml/ComparePage.qml qml/Welcome.qml
             qml/Btn.qml qml/Choice.qml qml/Mono.qml

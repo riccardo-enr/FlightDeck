@@ -37,8 +37,11 @@ curl -fsSL https://raw.githubusercontent.com/riccardo-enr/FlightDeck/main/instal
 ```
 
 This installs the missing packages with `sudo`, then builds FlightDeck and adds
-the `flightdeck` command and an app menu entry for your user. Run it again to
-update.
+the `flightdeck` command and an app menu entry for your user.
+
+When it starts, the installed FlightDeck asks GitHub for the latest release. If
+there is a newer one, a bar at the top offers to install it. You can also update
+by running the command again.
 
 You get the latest
 [release](https://github.com/riccardo-enr/FlightDeck/releases). For another one,

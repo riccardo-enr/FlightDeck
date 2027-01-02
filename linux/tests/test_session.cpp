@@ -8,12 +8,21 @@
 
 #include "check.hpp"
 #include "session.hpp"
+#include "updater.hpp"
 
 int main(int argc, char** argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_QPA_PLATFORMTHEME", "none");
   qputenv("ROS_DOMAIN_ID", "7");
   QGuiApplication app(argc, argv);
+
+  const auto newer = [](const char* page) { return newerRelease(QUrl(page), "0.9.0"); };
+  CHECK(newer("https://github.com/o/r/releases/tag/v0.10.0") == "0.10.0");  // by number, not by letter
+  CHECK(newer("https://github.com/o/r/releases/tag/v0.9.0").isEmpty());
+  CHECK(newer("https://github.com/o/r/releases/tag/v0.8.5").isEmpty());
+  CHECK(newer("https://github.com/o/r/releases/tag/v1.0.0;ls").isEmpty());
+  CHECK(newer("https://github.com/o/r/releases").isEmpty());  // no release yet
+
   QTemporaryDir folder;
   qputenv("HOME", folder.path().toUtf8());  // recordings go there
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder.filePath("config"));

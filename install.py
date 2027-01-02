@@ -113,7 +113,9 @@ cmake --install {build}
         binary = PREFIX / ("lib/flightdeck_linux/flightdeck" if ws else "bin/flightdeck")
         launcher = HOME / ".local/bin/flightdeck"
         launcher.parent.mkdir(parents=True, exist_ok=True)
-        launcher.write_text(f'#!/bin/bash\n{sourcing}exec {shlex.quote(str(binary))} "$@"\n')
+        # The app's own updates reuse this choice. Empty means built without ROS 2.
+        chosen = f"export FLIGHTDECK_PX4_WS={shlex.quote(str(ws or ''))}\n"
+        launcher.write_text(f'#!/bin/bash\n{sourcing}{chosen}exec {shlex.quote(str(binary))} "$@"\n')
         launcher.chmod(0o755)
         mcp = launcher.with_name("flightdeck-mcp")
         mcp.write_text((source / "linux/flightdeck_mcp.py").read_text())
