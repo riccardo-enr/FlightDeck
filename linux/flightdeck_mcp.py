@@ -172,7 +172,7 @@ def answer(method: str, params: dict) -> dict | None:
     if method == "initialize":
         wanted = params.get("protocolVersion")
         return {"protocolVersion": wanted if wanted in PROTOCOLS else PROTOCOLS[0], "capabilities": {"tools": {}},
-                "serverInfo": {"name": "flightdeck", "version": "0.2.0"}}
+                "serverInfo": {"name": "flightdeck", "version": "0.2.2"}}
     if method == "ping":
         return {}
     if method == "tools/list":
